@@ -1,0 +1,91 @@
+[uuid(66EE86CF-A40B-417B-8012-D96B2B6C0A03), version(1.0)]
+library DBIModbusPoll
+{
+    importlib("stdole2.tlb");
+    dispinterface IPollDocument;
+    [uuid(4BCB32C9-580D-486F-86BB-B58E9666B06D)]
+    dispinterface IPollApplication
+    {
+        properties:
+        methods:
+            [id(1), propget] BSTR Connection();
+            [id(1), propput] void Connection([in] BSTR value);
+            [id(2), propget] BSTR Mode();
+            [id(2), propput] void Mode([in] BSTR value);
+            [id(3), propget] BSTR IPAddress();
+            [id(3), propput] void IPAddress([in] BSTR value);
+            [id(4), propget] long ServerPort();
+            [id(4), propput] void ServerPort([in] long value);
+            [id(5), propget] long ConnectTimeout();
+            [id(5), propput] void ConnectTimeout([in] long value);
+            [id(6), propget] long ResponseTimeout();
+            [id(6), propput] void ResponseTimeout([in] long value);
+            [id(7), propget] long DelayBetweenPolls();
+            [id(7), propput] void DelayBetweenPolls([in] long value);
+            [id(8), propget] BSTR SerialPort();
+            [id(8), propput] void SerialPort([in] BSTR value);
+            [id(9), propget] long BaudRate();
+            [id(9), propput] void BaudRate([in] long value);
+            [id(10), propget] long DataBits();
+            [id(10), propput] void DataBits([in] long value);
+            [id(11), propget] BSTR Parity();
+            [id(11), propput] void Parity([in] BSTR value);
+            [id(12), propget] BSTR StopBits();
+            [id(12), propput] void StopBits([in] BSTR value);
+            [id(13)] void OpenConnection();
+            [id(14)] void CloseConnection();
+            [id(15)] IDispatch* NewDocument();
+            [id(16)] IDispatch* GetDocument([in] long index);
+            [id(17)] void ShowCommunicationTraffic();
+            [id(18)] void CloseCommunicationTraffic();
+            [id(19)] void SaveWorkspace([in] BSTR path);
+            [id(20)] void OpenWorkspace([in] BSTR path);
+            [id(21)] void SelectConnection([in] long index);
+    };
+    [uuid(6B53E3ED-1360-4CB0-A9FE-F5C68B0BA30C)]
+    dispinterface IPollDocument
+    {
+        properties:
+        methods:
+            [id(1), propget] VARIANT_BOOL ReadResult();
+            [id(2), propget] long Rows();
+            [id(2), propput] void Rows([in] long value);
+            [id(3), propget] VARIANT_BOOL EnableRefresh();
+            [id(3), propput] void EnableRefresh([in] VARIANT_BOOL value);
+            [id(4), propget] BSTR ByteOrder();
+            [id(4), propput] void ByteOrder([in] BSTR value);
+            [id(5), propget] SAFEARRAY(unsigned short) URegisters();
+            [id(6), propget] SAFEARRAY(short) SRegisters();
+            [id(7), propget] SAFEARRAY(VARIANT_BOOL) Coils();
+            [id(8), propget] SAFEARRAY(float) Floats();
+            [id(9), propget] SAFEARRAY(double) Doubles();
+            [id(10), propget] SAFEARRAY(long) Ints_32();
+            [id(11), propget] SAFEARRAY(unsigned long) UInts_32();
+            [id(12), propget] SAFEARRAY(hyper) Ints_64();
+            [id(13), propget] SAFEARRAY(unsigned hyper) UInts_64();
+            [id(14)] void ReadCoils([in] long unit, [in] long address, [in] long quantity);
+            [id(15)] void ReadDiscreteInputs([in] long unit, [in] long address, [in] long quantity);
+            [id(16)] void ReadHoldingRegisters([in] long unit, [in] long address, [in] long quantity);
+            [id(17)] void ReadInputRegisters([in] long unit, [in] long address, [in] long quantity);
+            [id(18)] void WriteSingleRegister([in] long unit, [in] long address, [in] long value);
+            [id(19)] void WriteSingleCoil([in] long unit, [in] long address, [in] VARIANT_BOOL value);
+            [id(20)] void WriteMultipleRegisters([in] long unit, [in] long address, [in] SAFEARRAY(unsigned short) values);
+            [id(21)] void WriteMultipleCoils([in] long unit, [in] long address, [in] SAFEARRAY(VARIANT_BOOL) values);
+            [id(22)] void SetFormat([in] long offset, [in] BSTR format);
+            [id(23)] BSTR GetFormat([in] long offset);
+            [id(24)] void FormatAll([in] BSTR format);
+            [id(25)] void SetName([in] long offset, [in] BSTR name);
+            [id(26)] BSTR GetName([in] long offset);
+            [id(27)] void ColorsSetColors([in] long offset, [in] long rule, [in] BSTR foreground, [in] BSTR background);
+            [id(28)] void ColorsSetRules([in] long offset, [in] long rule, [in] BSTR op, [in] double threshold);
+            [id(29)] void ColorsClear([in] long offset);
+            [id(30)] void ColorsUpdateCell([in] long offset);
+            [id(31)] void ShowWindow();
+            [id(32)] void CloseWindow();
+            [id(33)] void ResizeWindow([in] long width, [in] long height);
+            [id(34)] void ResizeAllColumns();
+            [id(35)] void Save([in] BSTR path);
+    };
+    [uuid(02CB75BA-DF13-4849-A199-7AE82AA78047)] coclass Application { [default] dispinterface IPollApplication; };
+    [uuid(DA49B5CB-6C72-4829-BBBF-21C542883950)] coclass Document { [default] dispinterface IPollDocument; };
+};

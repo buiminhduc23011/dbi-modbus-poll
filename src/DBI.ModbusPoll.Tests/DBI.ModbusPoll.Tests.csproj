@@ -2,6 +2,7 @@
 
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework Condition="$([MSBuild]::IsOSPlatform('Windows'))">net8.0-windows</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
@@ -19,6 +20,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Condition="$([MSBuild]::IsOSPlatform('Windows'))" Include="..\DBI.ModbusPoll.Automation\DBI.ModbusPoll.Automation.csproj" />
     <ProjectReference Include="..\DBI.ModbusPoll.Core\DBI.ModbusPoll.Core.csproj" />
     <ProjectReference Include="..\DBI.ModbusPoll.Cli\DBI.ModbusPoll.Cli.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\..\..\DBI\src\DBI.Drivers.Modbus\DBI.Drivers.Modbus.csproj" />

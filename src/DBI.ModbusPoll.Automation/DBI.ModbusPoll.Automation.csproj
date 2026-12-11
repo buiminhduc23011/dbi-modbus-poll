@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableComHosting>true</EnableComHosting>
+    <GenerateRuntimeConfigurationFiles>true</GenerateRuntimeConfigurationFiles>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Update="Automation.tlb" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Register-Automation.ps1" CopyToOutputDirectory="PreserveNewest" />
+    <ProjectReference Include="..\DBI.ModbusPoll.App\DBI.ModbusPoll.App.csproj" />
+  </ItemGroup>
+</Project>
