@@ -1,7 +1,36 @@
+using DBI.ModbusPoll.Core;
+
 namespace DBI.ModbusPoll.App;
 
 public partial class Form1 : Form
 {
+    private readonly PollScheduler _scheduler = new();
+    private readonly WriteSafetyService _safety = new();
+    private readonly Dictionary<string, DataWindowForm> _windows = new();
+    private readonly List<ConnectionProfile> _recentConnections = [];
+
+    private ConnectionProfile _activeProfile = new();
+    private ModbusSession? _session;
+    private ConnectionSupervisor? _supervisor;
+    private TextLogService? _textLogger;
+    private ExcelLogService? _excelLogger;
+    private TrafficMonitorForm? _trafficForm;
+    private ChartForm? _chartForm;
+    private TestCenterForm? _testCenterForm;
+
+    private readonly ToolStripStatusLabel _lblConnState = new("Disconnected") { BorderSides = ToolStripStatusLabelBorderSides.Right };
+    private readonly ToolStripStatusLabel _lblCounters = new("Tx: 0  Err: 0  Latency: 0 ms") { BorderSides = ToolStripStatusLabelBorderSides.Right };
+    private readonly ToolStripStatusLabel _lblLogState = new("Log: Off") { BorderSides = ToolStripStatusLabelBorderSides.Right };
+    private readonly ToolStripStatusLabel _lblHint = new("F3: Connect | F8: R/W Definition | F6: Read Once") { Spring = true, TextAlign = ContentAlignment.MiddleRight };
+
+    private readonly System.Windows.Forms.Timer _statusTimer = new() { Interval = 500 };
+    private readonly System.Windows.Forms.Timer _autosaveTimer = new() { Interval = 60_000 };
+    private string? _workspacePath;
+    private int _windowCounter;
+    private static readonly string AutosavePath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+        "DBI", "ModbusPoll", "autosave.dbipoll");
+
     public Form1()
     {
         InitializeComponent();
@@ -9,24 +38,449 @@ public partial class Form1 : Form
         IsMdiContainer = true;
         WindowState = FormWindowState.Maximized;
 
+        BuildMenuToolbarAndStatus();
+        _scheduler.BlockUpdated += OnBlockUpdated;
+        _statusTimer.Tick += (_, _) => UpdateStatusBar();
+        _statusTimer.Start();
+        _autosaveTimer.Tick += (_, _) => TryAutosave();
+        _autosaveTimer.Start();
+
+        Load += (_, _) =>
+        {
+            if (File.Exists(AutosavePath) &&
+                MessageBox.Show(this, "An autosaved workspace draft was found. Recover it?", "Crash Recovery", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+            {
+                try { LoadWorkspaceFromPath(AutosavePath); return; } catch { }
+            }
+            OpenNewDataWindow();
+        };
+
+        FormClosing += async (_, _) =>
+        {
+            _statusTimer.Stop();
+            _autosaveTimer.Stop();
+            StopAllLogging();
+            await _scheduler.DisposeAsync();
+            await DisconnectAsync();
+            try { if (File.Exists(AutosavePath)) File.Delete(AutosavePath); } catch { }
+        };
+    }
+
+    private void BuildMenuToolbarAndStatus()
+    {
         var menu = new MenuStrip();
-        var file = new ToolStripMenuItem("&File");
-        var create = new ToolStripMenuItem("&New", null, (_, _) => OpenWindow()) { ShortcutKeys = Keys.Control | Keys.N };
-        var close = new ToolStripMenuItem("&Close", null, (_, _) => ActiveMdiChild?.Close());
-        file.DropDownItems.AddRange([create, close]);
-        var window = new ToolStripMenuItem("&Window");
-        window.DropDownItems.Add("Cascade", null, (_, _) => LayoutMdi(MdiLayout.Cascade));
-        window.DropDownItems.Add("Tile horizontal", null, (_, _) => LayoutMdi(MdiLayout.TileHorizontal));
-        menu.Items.AddRange([file, window]);
+
+        // File
+        var mFile = new ToolStripMenuItem("&File");
+        mFile.DropDownItems.Add(new ToolStripMenuItem("&New Window", null, (_, _) => OpenNewDataWindow()) { ShortcutKeys = Keys.Control | Keys.N });
+        mFile.DropDownItems.Add(new ToolStripMenuItem("&Open Window (.dbipollwin)...", null, (_, _) => OpenWindowFile()));
+        mFile.DropDownItems.Add(new ToolStripMenuItem("&Save Window...", null, (_, _) => SaveActiveWindowFile(false)) { ShortcutKeys = Keys.Control | Keys.S });
+        mFile.DropDownItems.Add(new ToolStripMenuItem("Save Window &As...", null, (_, _) => SaveActiveWindowFile(true)));
+        mFile.DropDownItems.Add(new ToolStripSeparator());
+        mFile.DropDownItems.Add(new ToolStripMenuItem("Open &Workspace (.dbipoll)...", null, (_, _) => OpenWorkspaceFile()));
+        mFile.DropDownItems.Add(new ToolStripMenuItem("Save Wor&kspace...", null, (_, _) => SaveWorkspaceFile(false)));
+        mFile.DropDownItems.Add(new ToolStripMenuItem("Save Workspace As...", null, (_, _) => SaveWorkspaceFile(true)));
+        mFile.DropDownItems.Add(new ToolStripSeparator());
+        mFile.DropDownItems.Add(new ToolStripMenuItem("Import DBI Device &Profile...", null, (_, _) => ImportDeviceProfile()));
+        mFile.DropDownItems.Add(new ToolStripMenuItem("Export &CSV...", null, (_, _) => ExportActiveCsv()));
+        mFile.DropDownItems.Add(new ToolStripMenuItem("Export to Modbus &Slave (.mbs)...", null, (_, _) => ExportActiveMbs()));
+        mFile.DropDownItems.Add(new ToolStripSeparator());
+        mFile.DropDownItems.Add(new ToolStripMenuItem("&Print...", null, (_, _) => ActiveDataWindow?.Print(false)) { ShortcutKeys = Keys.Control | Keys.P });
+        mFile.DropDownItems.Add(new ToolStripMenuItem("Print Pre&view...", null, (_, _) => ActiveDataWindow?.Print(true)));
+        mFile.DropDownItems.Add(new ToolStripSeparator());
+        mFile.DropDownItems.Add(new ToolStripMenuItem("E&xit", null, (_, _) => Close()));
+
+        // Connection
+        var mConn = new ToolStripMenuItem("&Connection");
+        mConn.DropDownItems.Add(new ToolStripMenuItem("&Connect...", null, async (_, _) => await ShowConnectDialogAsync()) { ShortcutKeys = Keys.F3 });
+        mConn.DropDownItems.Add(new ToolStripMenuItem("&Disconnect", null, async (_, _) => await DisconnectAsync()));
+
+        // Setup
+        var mSetup = new ToolStripMenuItem("&Setup");
+        mSetup.DropDownItems.Add(new ToolStripMenuItem("&Read/Write Definition...", null, (_, _) => ActiveDataWindow?.EditDefinition()) { ShortcutKeys = Keys.F8 });
+        mSetup.DropDownItems.Add(new ToolStripMenuItem("Read/Write &Once", null, async (_, _) => await ReadOnceActiveAsync()) { ShortcutKeys = Keys.F6 });
+        mSetup.DropDownItems.Add(new ToolStripSeparator());
+        mSetup.DropDownItems.Add(new ToolStripMenuItem("Text &Logging...", null, (_, _) => StartTextLogging()) { ShortcutKeys = Keys.Alt | Keys.L });
+        mSetup.DropDownItems.Add(new ToolStripMenuItem("E&xcel Logging (.xlsx)...", null, (_, _) => StartExcelLogging()) { ShortcutKeys = Keys.Alt | Keys.X });
+        mSetup.DropDownItems.Add(new ToolStripMenuItem("Logging &Off", null, (_, _) => StopAllLogging()) { ShortcutKeys = Keys.Alt | Keys.O });
+        mSetup.DropDownItems.Add(new ToolStripSeparator());
+        mSetup.DropDownItems.Add(new ToolStripMenuItem("DBI Write &Safety & Audit...", null, (_, _) => { using var d = new WriteSafetyDialog(_safety.Policy); d.ShowDialog(this); }));
+
+        // Display
+        var mDisp = new ToolStripMenuItem("&Display");
+        var mFmt = new ToolStripMenuItem("&Format (All 29 Formats)");
+        foreach (DisplayFormat fmt in Enum.GetValues<DisplayFormat>())
+        {
+            var captured = fmt;
+            mFmt.DropDownItems.Add(fmt.GetDisplayName(), null, (_, _) => ActiveDataWindow?.ApplyFormatToSelection(captured));
+        }
+        mDisp.DropDownItems.Add(mFmt);
+        mDisp.DropDownItems.Add(new ToolStripMenuItem("&Font...", null, (_, _) => ActiveDataWindow?.ConfigureFont()));
+        mDisp.DropDownItems.Add(new ToolStripMenuItem("&Scaling...", null, (_, _) => ActiveDataWindow?.ConfigureScaling()) { ShortcutKeys = Keys.Control | Keys.Shift | Keys.S });
+        mDisp.DropDownItems.Add(new ToolStripMenuItem("Conditional &Colors...", null, (_, _) => ActiveDataWindow?.ConfigureColors()) { ShortcutKeys = Keys.Alt | Keys.Shift | Keys.C });
+        mDisp.DropDownItems.Add(new ToolStripMenuItem("&Value Names...", null, (_, _) => ActiveDataWindow?.ConfigureValueNames()) { ShortcutKeys = Keys.Control | Keys.Shift | Keys.V });
+        mDisp.DropDownItems.Add(new ToolStripSeparator());
+        mDisp.DropDownItems.Add(new ToolStripMenuItem("&Real-Time Chart...", null, (_, _) => ShowChart()) { ShortcutKeys = Keys.Alt | Keys.R });
+        mDisp.DropDownItems.Add(new ToolStripMenuItem("Communication &Traffic...", null, (_, _) => ShowTrafficMonitor()));
+        mDisp.DropDownItems.Add(new ToolStripSeparator());
+        mDisp.DropDownItems.Add(new ToolStripMenuItem("Toggle &Address in Cell", null, (_, _) => ActiveDataWindow?.ToggleAddressInCell()));
+        mDisp.DropDownItems.Add(new ToolStripMenuItem("Toggle &PLC Addresses (Base 1)", null, (_, _) => ActiveDataWindow?.TogglePlcAddresses()));
+        mDisp.DropDownItems.Add(new ToolStripMenuItem("Toggle &6-Digit Addresses", null, (_, _) => ActiveDataWindow?.ToggleSixDigitAddresses()));
+        mDisp.DropDownItems.Add(new ToolStripMenuItem("Toggle &Hide Name Columns", null, (_, _) => ActiveDataWindow?.ToggleHideNameColumns()));
+
+        // Function
+        var mFunc = new ToolStripMenuItem("F&unction");
+        mFunc.DropDownItems.Add(new ToolStripMenuItem("&Write Value...", null, (_, _) => ActiveDataWindow?.OpenWriteForSelected()));
+        mFunc.DropDownItems.Add(new ToolStripMenuItem("&Test Center...", null, (_, _) => ShowTestCenter()) { ShortcutKeys = Keys.Alt | Keys.T });
+        mFunc.DropDownItems.Add(new ToolStripMenuItem("&Address Scan...", null, (_, _) => ShowScanDialog(false)) { ShortcutKeys = Keys.Alt | Keys.A });
+        mFunc.DropDownItems.Add(new ToolStripMenuItem("&Slave ID Scan...", null, (_, _) => ShowScanDialog(true)));
+        mFunc.DropDownItems.Add(new ToolStripMenuItem("&Extended Functions (FC08/11/17/22/23/43)...", null, (_, _) => ShowExtendedFunctions()));
+        mFunc.DropDownItems.Add(new ToolStripMenuItem("&Dynamic Write Simulation...", null, (_, _) => new DynamicWriteDialog(() => _session) { MdiParent = this }.Show()));
+
+        // Window
+        var mWin = new ToolStripMenuItem("&Window");
+        mWin.DropDownItems.Add("Cascade", null, (_, _) => LayoutMdi(MdiLayout.Cascade));
+        mWin.DropDownItems.Add("Tile Horizontal", null, (_, _) => LayoutMdi(MdiLayout.TileHorizontal));
+        mWin.DropDownItems.Add("Tile Vertical", null, (_, _) => LayoutMdi(MdiLayout.TileVertical));
+        mWin.DropDownItems.Add("Close All", null, (_, _) => { foreach (var f in MdiChildren) f.Close(); });
+
+        // Help
+        var mHelp = new ToolStripMenuItem("&Help");
+        mHelp.DropDownItems.Add(new ToolStripMenuItem("Shortcuts & Help", null, (_, _) => ShowHelp()) { ShortcutKeys = Keys.F1 });
+        mHelp.DropDownItems.Add(new ToolStripMenuItem("&About DBI Modbus Poll", null, (_, _) =>
+            MessageBox.Show(this, "DBI Modbus Poll — .NET 8 WinForms\nProtocol Engine: DBI.Drivers.Modbus\n1:1 Functional Parity with Modbus Poll", "About", MessageBoxButtons.OK, MessageBoxIcon.Information)));
+
+        menu.Items.AddRange([mFile, mConn, mSetup, mDisp, mFunc, mWin, mHelp]);
         MainMenuStrip = menu;
+
         var toolbar = new ToolStrip();
-        toolbar.Items.Add("New", null, (_, _) => OpenWindow());
+        toolbar.Items.Add(new ToolStripButton("New", null, (_, _) => OpenNewDataWindow()));
+        toolbar.Items.Add(new ToolStripButton("Open WS", null, (_, _) => OpenWorkspaceFile()));
+        toolbar.Items.Add(new ToolStripButton("Save WS", null, (_, _) => SaveWorkspaceFile(false)));
+        toolbar.Items.Add(new ToolStripSeparator());
+        toolbar.Items.Add(new ToolStripButton("Connect (F3)", null, async (_, _) => await ShowConnectDialogAsync()));
+        toolbar.Items.Add(new ToolStripButton("Disconnect", null, async (_, _) => await DisconnectAsync()));
+        toolbar.Items.Add(new ToolStripSeparator());
+        toolbar.Items.Add(new ToolStripButton("R/W Def (F8)", null, (_, _) => ActiveDataWindow?.EditDefinition()));
+        toolbar.Items.Add(new ToolStripButton("Read Once (F6)", null, async (_, _) => await ReadOnceActiveAsync()));
+        toolbar.Items.Add(new ToolStripButton("Write", null, (_, _) => ActiveDataWindow?.OpenWriteForSelected()));
+        toolbar.Items.Add(new ToolStripSeparator());
+        toolbar.Items.Add(new ToolStripButton("Traffic", null, (_, _) => ShowTrafficMonitor()));
+        toolbar.Items.Add(new ToolStripButton("Chart", null, (_, _) => ShowChart()));
+        toolbar.Items.Add(new ToolStripButton("Test Center", null, (_, _) => ShowTestCenter()));
+        toolbar.Items.Add(new ToolStripButton("Scan", null, (_, _) => ShowScanDialog(false)));
+
         var status = new StatusStrip();
-        status.Items.Add(new ToolStripStatusLabel("Disconnected"));
+        status.Items.AddRange([_lblConnState, _lblCounters, _lblLogState, _lblHint]);
+
         Controls.Add(status);
         Controls.Add(toolbar);
         Controls.Add(menu);
     }
 
-    private void OpenWindow() => new Form { MdiParent = this, Text = "Data window" }.Show();
+    private DataWindowForm? ActiveDataWindow => ActiveMdiChild as DataWindowForm;
+
+    private DataWindowForm OpenNewDataWindow(PollBlock? existing = null)
+    {
+        var block = existing ?? new PollBlock
+        {
+            Name = $"Mbpoll{++_windowCounter}",
+            ConnectionId = _activeProfile.Id
+        };
+
+        var win = new DataWindowForm(
+            block,
+            () => _session,
+            _safety,
+            updated => _scheduler.RegisterOrUpdate(updated, () => _session),
+            (key, title) =>
+            {
+                ShowChart();
+                _chartForm?.LinkSeries(key, title);
+            },
+            (key, _, val) => _chartForm?.AddSample(key, DateTime.Now, val))
+        {
+            MdiParent = this
+        };
+
+        _windows[block.Id] = win;
+        win.FormClosed += (_, _) =>
+        {
+            _windows.Remove(block.Id);
+            _scheduler.Unregister(block.Id);
+        };
+        _scheduler.RegisterOrUpdate(block, () => _session);
+        win.Show();
+        return win;
+    }
+
+    private void OnBlockUpdated(object? sender, BlockSnapshot snapshot)
+    {
+        if (_windows.TryGetValue(snapshot.BlockId, out var win))
+        {
+            win.UpdateSnapshot(snapshot);
+            _textLogger?.LogSnapshot(win.Block, snapshot);
+            _excelLogger?.LogSnapshot(win.Block, snapshot);
+        }
+    }
+
+    private async Task ShowConnectDialogAsync()
+    {
+        using var dlg = new ConnectionDialog(_activeProfile);
+        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+
+        await DisconnectAsync();
+        _activeProfile = dlg.ResultProfile;
+        _recentConnections.Insert(0, _activeProfile.Clone());
+
+        _session = new ModbusSession(_activeProfile);
+        _session.Traffic += (_, record) => _trafficForm?.AppendRecord(record);
+        _session.StateChanged += (_, _) => BeginInvoke(UpdateStatusBar);
+
+        _supervisor = new ConnectionSupervisor(_session) { AutoReconnect = _activeProfile.AutoReconnect };
+        try
+        {
+            await _supervisor.ConnectAndMonitorAsync();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"Connection failed: {ex.Message}", "Connection Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+        UpdateStatusBar();
+    }
+
+    private async Task DisconnectAsync()
+    {
+        if (_supervisor is not null)
+        {
+            await _supervisor.DisposeAsync();
+            _supervisor = null;
+        }
+        if (_session is not null)
+        {
+            await _session.DisposeAsync();
+            _session = null;
+        }
+        UpdateStatusBar();
+    }
+
+    private async Task ReadOnceActiveAsync()
+    {
+        if (ActiveDataWindow is null) return;
+        await _scheduler.PollOnceAsync(ActiveDataWindow.Block.Id);
+    }
+
+    private void UpdateStatusBar()
+    {
+        if (_session is null)
+        {
+            _lblConnState.Text = "Disconnected";
+            _lblCounters.Text = "Tx: 0  Err: 0  Latency: 0 ms";
+        }
+        else
+        {
+            _lblConnState.Text = $"{_session.State} ({_activeProfile.Summary})";
+            var d = _session.Diagnostics;
+            _lblCounters.Text = $"Tx: {d.TxCount}  Err: {d.ErrorCount}  Exc: {d.ExceptionCount}  Latency: {d.LastLatencyMs:F1} ms";
+        }
+    }
+
+    private void ShowTrafficMonitor()
+    {
+        if (_trafficForm is null || _trafficForm.IsDisposed)
+            _trafficForm = new TrafficMonitorForm { MdiParent = this };
+        _trafficForm.Show();
+        _trafficForm.BringToFront();
+    }
+
+    private void ShowChart()
+    {
+        if (_chartForm is null || _chartForm.IsDisposed)
+            _chartForm = new ChartForm { MdiParent = this };
+        _chartForm.Show();
+        _chartForm.BringToFront();
+    }
+
+    private void ShowTestCenter()
+    {
+        if (_testCenterForm is null || _testCenterForm.IsDisposed)
+            _testCenterForm = new TestCenterForm(() => _session) { MdiParent = this };
+        _testCenterForm.Show();
+        _testCenterForm.BringToFront();
+    }
+
+    private void ShowScanDialog(bool slaveTab)
+    {
+        using var dlg = new ScanDialog(() => _session, slaveTab);
+        dlg.ShowDialog(this);
+    }
+
+    private void ShowExtendedFunctions()
+    {
+        using var dlg = new ExtendedFunctionsDialog(() => _session);
+        dlg.ShowDialog(this);
+    }
+
+    private void StartTextLogging()
+    {
+        using var dlg = new LogSetupDialog(excelMode: false);
+        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+        _textLogger?.Dispose();
+        _textLogger = new TextLogService(dlg.ResultConfig);
+        _lblLogState.Text = $"Text Log: {Path.GetFileName(_textLogger.CurrentFilePath)}";
+    }
+
+    private void StartExcelLogging()
+    {
+        using var dlg = new LogSetupDialog(excelMode: true);
+        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+        _excelLogger?.Dispose();
+        _excelLogger = new ExcelLogService(dlg.ResultConfig.FilePath);
+        _lblLogState.Text = $"Excel Log: {Path.GetFileName(_excelLogger.FilePath)}";
+    }
+
+    private void StopAllLogging()
+    {
+        _textLogger?.Dispose();
+        _textLogger = null;
+        _excelLogger?.Dispose();
+        _excelLogger = null;
+        _lblLogState.Text = "Log: Off";
+    }
+
+    private void OpenWindowFile()
+    {
+        using var ofd = new OpenFileDialog { Filter = "DBI Poll Window|*.dbipollwin|All files|*.*" };
+        if (ofd.ShowDialog(this) != DialogResult.OK) return;
+        try
+        {
+            var block = WorkspaceService.LoadWindow(ofd.FileName);
+            var win = OpenNewDataWindow(block);
+            win.FilePath = ofd.FileName;
+        }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, "Open Error", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+    }
+
+    private void SaveActiveWindowFile(bool saveAs)
+    {
+        var win = ActiveDataWindow;
+        if (win is null) return;
+        string? path = saveAs ? null : win.FilePath;
+        if (string.IsNullOrEmpty(path))
+        {
+            using var sfd = new SaveFileDialog { Filter = "DBI Poll Window|*.dbipollwin", FileName = $"{win.Block.Name}.dbipollwin" };
+            if (sfd.ShowDialog(this) != DialogResult.OK) return;
+            path = sfd.FileName;
+        }
+        win.SaveLayoutToBlock();
+        WorkspaceService.SaveWindow(path, win.Block);
+        win.FilePath = path;
+    }
+
+    private void OpenWorkspaceFile()
+    {
+        using var ofd = new OpenFileDialog { Filter = "DBI Poll Workspace|*.dbipoll|All files|*.*" };
+        if (ofd.ShowDialog(this) != DialogResult.OK) return;
+        try { LoadWorkspaceFromPath(ofd.FileName); }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, "Open Workspace Error", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+    }
+
+    private void LoadWorkspaceFromPath(string path)
+    {
+        var ws = WorkspaceService.LoadWorkspace(path);
+        foreach (var child in MdiChildren) child.Close();
+        if (ws.Connections.Count > 0) _activeProfile = ws.Connections[0];
+        foreach (var block in ws.Blocks) OpenNewDataWindow(block);
+        _workspacePath = path;
+    }
+
+    private void SaveWorkspaceFile(bool saveAs)
+    {
+        string? path = saveAs ? null : _workspacePath;
+        if (string.IsNullOrEmpty(path))
+        {
+            using var sfd = new SaveFileDialog { Filter = "DBI Poll Workspace|*.dbipoll", FileName = "workspace.dbipoll" };
+            if (sfd.ShowDialog(this) != DialogResult.OK) return;
+            path = sfd.FileName;
+        }
+        WorkspaceService.SaveWorkspace(path, BuildWorkspaceDocument());
+        _workspacePath = path;
+    }
+
+    private WorkspaceDocument BuildWorkspaceDocument()
+    {
+        var blocks = new List<PollBlock>();
+        foreach (var win in _windows.Values)
+        {
+            win.SaveLayoutToBlock();
+            blocks.Add(win.Block);
+        }
+        return new WorkspaceDocument
+        {
+            Connections = [_activeProfile],
+            Blocks = blocks
+        };
+    }
+
+    private void TryAutosave()
+    {
+        try
+        {
+            if (_windows.Count > 0)
+                WorkspaceService.SaveWorkspace(AutosavePath, BuildWorkspaceDocument());
+        }
+        catch { }
+    }
+
+    private void ImportDeviceProfile()
+    {
+        using var ofd = new OpenFileDialog { Filter = "DBI Device Profile|*.json;*.dbiprofile|All files|*.*" };
+        if (ofd.ShowDialog(this) != DialogResult.OK) return;
+        try
+        {
+            var profile = WorkspaceService.LoadDeviceProfile(ofd.FileName);
+            var blocks = WorkspaceService.BuildBlocksFromProfile(profile, _activeProfile.Id);
+            foreach (var b in blocks) OpenNewDataWindow(b);
+        }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, "Profile Import Error", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+    }
+
+    private void ExportActiveCsv()
+    {
+        var win = ActiveDataWindow;
+        if (win is null) return;
+        using var sfd = new SaveFileDialog { Filter = "CSV|*.csv", FileName = $"{win.Block.Name}.csv" };
+        if (sfd.ShowDialog(this) == DialogResult.OK)
+            WorkspaceService.ExportCsv(sfd.FileName, win.Block, win.LatestSnapshot);
+    }
+
+    private void ExportActiveMbs()
+    {
+        var win = ActiveDataWindow;
+        if (win is null) return;
+        using var sfd = new SaveFileDialog { Filter = "DBI Modbus Slave|*.mbs", FileName = $"{win.Block.Name}.mbs" };
+        if (sfd.ShowDialog(this) == DialogResult.OK)
+            WorkspaceService.ExportMbs(sfd.FileName, win.Block, win.LatestSnapshot);
+    }
+
+    private void ShowHelp()
+    {
+        MessageBox.Show(this,
+            "Keyboard Shortcuts (Modbus Poll Parity):\n" +
+            "  F3            Connection Setup\n" +
+            "  F8            Read/Write Definition\n" +
+            "  F6            Read/Write Once\n" +
+            "  Ctrl+N        New Data Window\n" +
+            "  Alt+A         Address Scan\n" +
+            "  Alt+T         Test Center\n" +
+            "  Alt+L         Text Logging\n" +
+            "  Alt+X         Excel Logging (.xlsx)\n" +
+            "  Alt+O         Stop Logging\n" +
+            "  Alt+R         Real-Time Chart\n" +
+            "  Alt+Shift+C   Conditional Colors\n" +
+            "  Ctrl+Shift+S  Scaling\n" +
+            "  Ctrl+Shift+V  Value Names\n" +
+            "  Double-click  Write Register / Coil",
+            "DBI Modbus Poll — Help (F1)", MessageBoxButtons.OK, MessageBoxIcon.Information);
+    }
 }
