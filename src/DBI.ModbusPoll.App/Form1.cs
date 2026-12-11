@@ -43,6 +43,7 @@ public partial class Form1 : Form
         InitializeComponent();
         _profiles.Add(_activeProfile);
         LoadRecentConnections();
+        _connections.StateChanged += (_, _) => UpdateStatusBar();
         _connections.Traffic += (sender, record) =>
         {
             if (_trafficForm is { IsDisposed: false } monitor && sender is ModbusSession session)
@@ -307,7 +308,16 @@ public partial class Form1 : Form
             File.WriteAllText(RecentPath, System.Text.Json.JsonSerializer.Serialize(_recentConnections, WorkspaceService.JsonOptions));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _lblHint.Text = ex.Message; }
-        try { await _connections.ConnectAsync(_activeProfile); }
+        try
+        {
+            if (!await _connections.ConnectAsync(profile))
+            {
+                var error = _connections.GetLastConnectError(profile.Id);
+                MessageBox.Show(this,
+                    $"Cannot connect to {profile.Summary}.\n{error?.Message}\nAuto-reconnect is enabled; retrying in the background.",
+                    "Connection Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "Connection Error"); }
         UpdateStatusBar();
     }
@@ -328,6 +338,13 @@ public partial class Form1 : Form
 
     private void UpdateStatusBar()
     {
+        if (_closing || IsDisposed || !IsHandleCreated) return;
+        if (InvokeRequired)
+        {
+            BeginInvoke(UpdateStatusBar);
+            return;
+        }
+
         if (_excelLogger?.LastFlushError is { } error) _lblLogState.Text = $"Excel flush: {error}";
         var session = SelectedSession;
         if (session is null)

@@ -15,13 +15,15 @@ public sealed class ConnectionSupervisor : IAsyncDisposable
     }
 
     public ModbusSession Session => _session;
+    public Exception? LastConnectError { get; private set; }
     public bool AutoReconnect { get; set; } = true;
 
     public event EventHandler<string>? StatusMessage;
 
-    public async Task ConnectAndMonitorAsync(CancellationToken ct = default)
+    public async Task<bool> ConnectAndMonitorAsync(CancellationToken ct = default)
     {
         await StopMonitoringAsync().ConfigureAwait(false);
+        LastConnectError = null;
         _cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         try
         {
@@ -31,6 +33,7 @@ public sealed class ConnectionSupervisor : IAsyncDisposable
         }
         catch (Exception ex)
         {
+            LastConnectError = ex;
             StatusMessage?.Invoke(this, $"Connect failed: {ex.Message}");
             if (ct.IsCancellationRequested || !AutoReconnect) throw;
         }
@@ -40,6 +43,8 @@ public sealed class ConnectionSupervisor : IAsyncDisposable
             var token = _cts.Token;
             _loopTask = Task.Run(() => MonitorLoopAsync(token), token);
         }
+
+        return LastConnectError is null;
     }
 
     private async Task MonitorLoopAsync(CancellationToken ct)

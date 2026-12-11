@@ -10,10 +10,11 @@ public sealed class ConnectionManager : IAsyncDisposable
 
     public IReadOnlyList<ModbusSession> Sessions => _links.Values.Select(s => s.Session).ToArray();
     public ModbusSession? GetSession(string id) => _links.TryGetValue(id, out var link) ? link.Session : null;
+    public Exception? GetLastConnectError(string id) => _links.TryGetValue(id, out var link) ? link.LastConnectError : null;
     public event EventHandler<ConnectionState>? StateChanged;
     public event EventHandler<ModbusTrafficRecord>? Traffic;
 
-    public async Task ConnectAsync(ConnectionProfile profile, CancellationToken ct = default)
+    public async Task<bool> ConnectAsync(ConnectionProfile profile, CancellationToken ct = default)
     {
         await _lifecycle.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -25,7 +26,7 @@ public sealed class ConnectionManager : IAsyncDisposable
             session.Traffic += (sender, record) => Traffic?.Invoke(sender, record);
             var supervisor = new ConnectionSupervisor(session) { AutoReconnect = profile.AutoReconnect };
             _links[profile.Id] = supervisor;
-            try { await supervisor.ConnectAndMonitorAsync(ct).ConfigureAwait(false); }
+            try { return await supervisor.ConnectAndMonitorAsync(ct).ConfigureAwait(false); }
             catch
             {
                 await RemoveAsync(profile.Id).ConfigureAwait(false);
