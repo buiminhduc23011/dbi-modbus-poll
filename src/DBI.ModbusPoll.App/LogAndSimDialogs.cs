@@ -59,7 +59,7 @@ public sealed class LogSetupDialog : Form
         if (excelMode)
         {
             _maxRows.Value = Math.Clamp(excelMaxRows, 10, 1_048_576);
-            root.Controls.Add(new Label { Text = "Rows per sheet" }, 0, row);
+            root.Controls.Add(new Label { Text = "Rows per sheet", AutoSize = true, Anchor = AnchorStyles.Left }, 0, row);
             root.Controls.Add(_maxRows, 1, row++);
         }
         if (!excelMode)
@@ -130,12 +130,10 @@ public sealed class LogSetupDialog : Form
             Close();
         };
         btns.Controls.AddRange([btnCancel, btnOk]);
-        root.Controls.Add(btns, 0, row);
-        root.SetColumnSpan(btns, 3);
 
         AcceptButton = btnOk;
         CancelButton = btnCancel;
-        Controls.Add(root);
+        DialogLayout.Attach(this, root, btns);
     }
 }
 

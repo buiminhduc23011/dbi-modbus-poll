@@ -13,13 +13,13 @@ public sealed class ReadWriteDefinitionDialog : Form
     private readonly NumericUpDown _numScanRate = new() { Minimum = 0, Maximum = 3600000, Value = 1000 };
     private readonly NumericUpDown _numRows = new() { Minimum = 1, Maximum = 2000, Value = 10 };
 
-    private readonly CheckBox _chkDisabled = new() { Text = "Read/Write Disabled" };
-    private readonly CheckBox _chkDisableOnError = new() { Text = "Disable on Error" };
-    private readonly CheckBox _chkHideNames = new() { Text = "Hide Name Columns" };
-    private readonly CheckBox _chkAddrInCell = new() { Text = "Address in Cell" };
-    private readonly CheckBox _chkPlcBase1 = new() { Text = "PLC Addresses (Base 1)" };
-    private readonly CheckBox _chkSixDigit = new() { Text = "6-Digit Addresses" };
-    private readonly CheckBox _chkEnron = new() { Text = "Enron/Daniel Mode" };
+    private readonly CheckBox _chkDisabled = new() { AutoSize = true, Text = "Read/Write Disabled" };
+    private readonly CheckBox _chkDisableOnError = new() { AutoSize = true, Text = "Disable on Error" };
+    private readonly CheckBox _chkHideNames = new() { AutoSize = true, Text = "Hide Name Columns" };
+    private readonly CheckBox _chkAddrInCell = new() { AutoSize = true, Text = "Address in Cell" };
+    private readonly CheckBox _chkPlcBase1 = new() { AutoSize = true, Text = "PLC Addresses (Base 1)" };
+    private readonly CheckBox _chkSixDigit = new() { AutoSize = true, Text = "6-Digit Addresses" };
+    private readonly CheckBox _chkEnron = new() { AutoSize = true, Text = "Enron/Daniel Mode" };
 
     public PollBlock ResultBlock { get; }
 
@@ -92,12 +92,10 @@ public sealed class ReadWriteDefinitionDialog : Form
         var btnOk = new Button { Text = "OK", Width = 85 };
         btnOk.Click += OnOkClick;
         btns.Controls.AddRange([btnCancel, btnOk]);
-        root.Controls.Add(btns, 0, row);
-        root.SetColumnSpan(btns, 2);
 
         AcceptButton = btnOk;
         CancelButton = btnCancel;
-        Controls.Add(root);
+        DialogLayout.Attach(this, root, btns);
     }
 
     private static void AddRow(TableLayoutPanel panel, int row, string label, Control control)

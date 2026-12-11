@@ -9,7 +9,7 @@ public sealed class ConnectionDialog : Form
     private readonly TextBox _txtName = new();
     private readonly TextBox _txtHost = new();
     private readonly NumericUpDown _numPort = new() { Minimum = 1, Maximum = 65535, Value = 502 };
-    private readonly CheckBox _chkTlsInsecure = new() { Text = "Allow insecure TLS certificate (warning)" };
+    private readonly CheckBox _chkTlsInsecure = new() { AutoSize = true, Text = "Allow insecure TLS certificate (warning)" };
     private readonly TextBox _txtClientCert = new();
 
     private readonly ComboBox _cmbComPort = new() { DropDownStyle = ComboBoxStyle.DropDown };
@@ -18,21 +18,21 @@ public sealed class ConnectionDialog : Form
     private readonly ComboBox _cmbParity = new() { DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly ComboBox _cmbStopBits = new() { DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly ComboBox _cmbHandshake = new() { DropDownStyle = ComboBoxStyle.DropDownList };
-    private readonly CheckBox _chkRts = new() { Text = "RTS Toggle (RS-485)" };
-    private readonly CheckBox _chkDtr = new() { Text = "DTR Enable" };
+    private readonly CheckBox _chkRts = new() { AutoSize = true, Text = "RTS Toggle (RS-485)" };
+    private readonly CheckBox _chkDtr = new() { AutoSize = true, Text = "DTR Enable" };
     private readonly NumericUpDown _pre = new() { Maximum = 60000 };
     private readonly NumericUpDown _post = new() { Maximum = 60000 };
     private readonly CheckBox _keepAlive = new() { Text = "TCP KeepAlive", AutoSize = true };
-    private readonly CheckBox _chkRemoveEcho = new() { Text = "Remove Echo" };
+    private readonly CheckBox _chkRemoveEcho = new() { AutoSize = true, Text = "Remove Echo" };
 
     private readonly NumericUpDown _numConnectTimeout = new() { Minimum = 100, Maximum = 60000, Value = 3000 };
     private readonly NumericUpDown _numResponseTimeout = new() { Minimum = 50, Maximum = 100000, Value = 1000 };
     private readonly NumericUpDown _numInterFrame = new() { Minimum = 0, Maximum = 5000, Value = 20 };
     private readonly NumericUpDown _numRetries = new() { Minimum = 0, Maximum = 3, Value = 0 };
-    private readonly CheckBox _chkAutoReconnect = new() { Text = "Auto Reconnect", Checked = true };
+    private readonly CheckBox _chkAutoReconnect = new() { AutoSize = true, Text = "Auto Reconnect", Checked = true };
 
-    private readonly GroupBox _grpNetwork = new() { Text = "TCP / UDP / TLS Settings", Dock = DockStyle.Fill };
-    private readonly GroupBox _grpSerial = new() { Text = "Serial Port Settings", Dock = DockStyle.Fill };
+    private readonly GroupBox _grpNetwork = new() { AutoSize = true, Text = "TCP / UDP / TLS Settings", Dock = DockStyle.Fill };
+    private readonly GroupBox _grpSerial = new() { AutoSize = true, Text = "Serial Port Settings", Dock = DockStyle.Fill };
 
     public ConnectionProfile ResultProfile { get; private set; }
 
@@ -40,11 +40,11 @@ public sealed class ConnectionDialog : Form
     {
         ResultProfile = existing?.Clone() ?? new ConnectionProfile();
         Text = "Connection Setup (F3)";
-        FormBorderStyle = FormBorderStyle.FixedDialog;
+        FormBorderStyle = FormBorderStyle.Sizable;
         MaximizeBox = false;
         MinimizeBox = false;
         StartPosition = FormStartPosition.CenterParent;
-        ClientSize = new Size(580, 615);
+        ClientSize = new Size(680, 615);
 
         ContextHelp.Attach(this);
         BuildLayout();
@@ -53,16 +53,15 @@ public sealed class ConnectionDialog : Form
 
     private void BuildLayout()
     {
-        var root = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(10), RowCount = 5, ColumnCount = 1 };
+        var root = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(10), RowCount = 4, ColumnCount = 1 };
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 140));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 215));
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
         // Top: Name & Transport
         var top = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2 };
-        top.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 140));
+        top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         _cmbTransport.Items.AddRange(Enum.GetValues<ModbusTransportType>().Cast<object>().ToArray());
         _cmbTransport.SelectedIndexChanged += (_, _) => UpdatePanelStates();
@@ -75,10 +74,10 @@ public sealed class ConnectionDialog : Form
         root.Controls.Add(top, 0, 0);
 
         // Network Group
-        var net = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(6), ColumnCount = 4, RowCount = 3 };
-        net.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 110));
+        var net = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(6), ColumnCount = 4, RowCount = 3 };
+        net.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         net.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 65));
-        net.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 60));
+        net.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         net.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 35));
         _txtHost.Dock = DockStyle.Fill;
         _numPort.Dock = DockStyle.Fill;
@@ -98,10 +97,10 @@ public sealed class ConnectionDialog : Form
         root.Controls.Add(_grpNetwork, 0, 1);
 
         // Serial Group
-        var ser = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(6), ColumnCount = 4, RowCount = 4 };
-        ser.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 90));
+        var ser = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(6), ColumnCount = 4, RowCount = 5 };
+        ser.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         ser.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-        ser.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 90));
+        ser.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         ser.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
 
         RefreshComPorts();
@@ -118,9 +117,9 @@ public sealed class ConnectionDialog : Form
         _cmbStopBits.Dock = DockStyle.Fill;
         _cmbHandshake.Dock = DockStyle.Fill;
 
-        var comPanel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2 };
+        var comPanel = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 2 };
         comPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        comPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 32));
+        comPanel.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         var btnRefresh = new Button { Text = "↻", Dock = DockStyle.Fill };
         btnRefresh.Click += (_, _) => RefreshComPorts();
         comPanel.Controls.Add(_cmbComPort, 0, 0);
@@ -145,19 +144,19 @@ public sealed class ConnectionDialog : Form
         flags.Controls.AddRange([_chkRts, _chkDtr, _chkRemoveEcho]);
         ser.Controls.Add(flags, 0, 3);
         ser.SetColumnSpan(flags, 4);
-        ser.Controls.Add(new Label { Text = "RTS pre (ms)" }, 0, 4);
+        ser.Controls.Add(new Label { AutoSize = true, Text = "RTS pre (ms)" }, 0, 4);
         ser.Controls.Add(_pre, 1, 4);
-        ser.Controls.Add(new Label { Text = "RTS post (ms)" }, 2, 4);
+        ser.Controls.Add(new Label { AutoSize = true, Text = "RTS post (ms)" }, 2, 4);
         ser.Controls.Add(_post, 3, 4);
         _grpSerial.Controls.Add(ser);
         root.Controls.Add(_grpSerial, 0, 2);
 
         // Timing Group
-        var grpTime = new GroupBox { Text = "Timeouts & Reconnect", Dock = DockStyle.Fill, AutoSize = true };
+        var grpTime = new GroupBox { Text = "Timeouts && Reconnect", Dock = DockStyle.Fill, AutoSize = true };
         var tim = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(6), ColumnCount = 4 };
-        tim.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 130));
+        tim.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         tim.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-        tim.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 130));
+        tim.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         tim.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         _numConnectTimeout.Dock = DockStyle.Fill;
         _numResponseTimeout.Dock = DockStyle.Fill;
@@ -182,11 +181,16 @@ public sealed class ConnectionDialog : Form
         var btnOk = new Button { Text = "OK", Width = 85 };
         btnOk.Click += OnOkClick;
         btns.Controls.AddRange([btnCancel, btnOk]);
-        root.Controls.Add(btns, 0, 4);
 
         AcceptButton = btnOk;
         CancelButton = btnCancel;
-        Controls.Add(root);
+        Load += (_, _) =>
+        {
+            top.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            top.RowStyles.Add(new RowStyle(SizeType.Absolute, _cmbTransport.PreferredHeight + _cmbTransport.Margin.Vertical));
+            comPanel.MinimumSize = new Size(0, _cmbComPort.PreferredHeight + _cmbComPort.Margin.Vertical);
+        };
+        DialogLayout.Attach(this, root, btns);
     }
 
     private void RefreshComPorts()

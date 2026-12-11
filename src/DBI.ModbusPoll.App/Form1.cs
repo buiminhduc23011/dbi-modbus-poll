@@ -41,6 +41,7 @@ public partial class Form1 : Form
     public Form1()
     {
         InitializeComponent();
+        Icon = new Icon(typeof(Form1), "App.ico");
         _profiles.Add(_activeProfile);
         LoadRecentConnections();
         _connections.StateChanged += (_, _) => UpdateStatusBar();
@@ -187,7 +188,7 @@ public partial class Form1 : Form
         mFunc.DropDownItems.Add(new ToolStripMenuItem("&Address Scan...", null, (_, _) => ShowScanDialog(false)) { ShortcutKeys = Keys.Alt | Keys.A });
         mFunc.DropDownItems.Add(new ToolStripMenuItem("&Slave ID Scan...", null, (_, _) => ShowScanDialog(true)));
         mFunc.DropDownItems.Add(new ToolStripMenuItem("&Extended Functions (FC08/11/17/22/23/43)...", null, (_, _) => ShowExtendedFunctions()));
-        mFunc.DropDownItems.Add(new ToolStripMenuItem("&Dynamic Write Simulation...", null, (_, _) => new DynamicWriteDialog(SelectedConnectionResolver()) { MdiParent = this }.Show()));
+        mFunc.DropDownItems.Add(new ToolStripMenuItem("&Dynamic Write Simulation...", null, (_, _) => new DynamicWriteDialog(SelectedConnectionResolver()) { Icon = this.Icon, MdiParent = this }.Show()));
 
         // Window
         var mWin = new ToolStripMenuItem("&Window");
@@ -252,6 +253,7 @@ public partial class Form1 : Form
             },
             (key, _, val) => _chartForm?.AddSample(key, DateTime.Now, val))
         {
+            Icon = this.Icon,
             MdiParent = this
         };
 
@@ -363,7 +365,7 @@ public partial class Form1 : Form
     private void ShowTrafficMonitor()
     {
         if (_trafficForm is null || _trafficForm.IsDisposed)
-            _trafficForm = new TrafficMonitorForm { MdiParent = this };
+            _trafficForm = new TrafficMonitorForm { Icon = this.Icon, MdiParent = this };
         _trafficForm.Show();
         _trafficForm.BringToFront();
     }
@@ -372,7 +374,7 @@ public partial class Form1 : Form
     {
         if (_chartForm is null || _chartForm.IsDisposed)
             {
-            var chart = new ChartForm(_chartConfig) { MdiParent = this };
+            var chart = new ChartForm(_chartConfig) { Icon = this.Icon, MdiParent = this };
             _chartForm = chart;
             chart.FormClosed += (_, _) => { _chartConfig = chart.CaptureSettings(false); _chartForm = null; };
         }
@@ -383,7 +385,7 @@ public partial class Form1 : Form
     private void ShowTestCenter()
     {
         if (_testCenterForm is null || _testCenterForm.IsDisposed)
-            _testCenterForm = new TestCenterForm(() => SelectedSession) { MdiParent = this };
+            _testCenterForm = new TestCenterForm(() => SelectedSession) { Icon = this.Icon, MdiParent = this };
         _testCenterForm.Show();
         _testCenterForm.BringToFront();
     }

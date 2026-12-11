@@ -4,11 +4,13 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
     <Nullable>enable</Nullable>
+    <ApplicationIcon>App.ico</ApplicationIcon>
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="App.ico" />
     <ProjectReference Include="..\DBI.ModbusPoll.Core\DBI.ModbusPoll.Core.csproj" />
   </ItemGroup>
 

@@ -108,12 +108,10 @@ public sealed class WriteDialog : Form
             finally { if (!IsDisposed) btnSend.Enabled = true; }
         };
         btns.Controls.AddRange([btnCancel, btnSend]);
-        root.Controls.Add(btns, 0, 7);
-        root.SetColumnSpan(btns, 2);
 
         AcceptButton = btnSend;
         CancelButton = btnCancel;
-        Controls.Add(root);
+        DialogLayout.Attach(this, root, btns);
     }
 
     private async Task SendAsync()

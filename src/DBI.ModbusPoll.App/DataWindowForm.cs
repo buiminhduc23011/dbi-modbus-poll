@@ -7,8 +7,8 @@ namespace DBI.ModbusPoll.App;
 
 public sealed class DataWindowForm : Form
 {
-    private readonly Label _lblHeader = new() { Dock = DockStyle.Top, Height = 24, Padding = new Padding(6, 4, 6, 0), BackColor = SystemColors.ControlLight };
-    private readonly Label _lblError = new() { Dock = DockStyle.Top, Height = 22, Padding = new Padding(6, 2, 6, 0), ForeColor = Color.Crimson, BackColor = Color.FromArgb(255, 240, 240), Visible = false, Font = new Font("Segoe UI", 9f, FontStyle.Bold) };
+    private readonly Label _lblHeader = new() { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(6, 4, 6, 0), BackColor = SystemColors.ControlLight };
+    private readonly Label _lblError = new() { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(6, 2, 6, 0), ForeColor = Color.Crimson, BackColor = Color.FromArgb(255, 240, 240), Visible = false, Font = new Font("Segoe UI", 9f, FontStyle.Bold) };
     private readonly DataGridView _grid = new()
     {
         Dock = DockStyle.Fill,
@@ -27,8 +27,8 @@ public sealed class DataWindowForm : Form
     private readonly Action<string, string> _onLinkChart;
 
     private readonly Dictionary<(string, float), Font> _fonts = [];
-    private readonly TextBox _search = new() { PlaceholderText = "Find address, name or value", Width = 160 };
-    private readonly ComboBox _quality = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 85 };
+    private readonly TextBox _search = new() { PlaceholderText = "Find address, name or value" };
+    private readonly ComboBox _quality = new() { DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly TextBox _min = new() { PlaceholderText = "Min", Width = 52 };
     private readonly TextBox _max = new() { PlaceholderText = "Max", Width = 52 };
     private BlockSnapshot? _pendingSnapshot;
@@ -75,12 +75,19 @@ public sealed class DataWindowForm : Form
         _quality.Items.Add("All qualities");
         _quality.Items.AddRange(Enum.GetValues<DataQuality>().Cast<object>().ToArray());
         _quality.SelectedIndex = 0;
+        _search.Width = TextRenderer.MeasureText(_search.PlaceholderText, _search.Font).Width + 12;
+        _quality.Width = _quality.Items.Cast<object>().Max(item => TextRenderer.MeasureText(item.ToString(), _quality.Font).Width)
+            + SystemInformation.VerticalScrollBarWidth + 10;
         filters.Controls.AddRange([_search, _quality, _min, _max]);
         foreach (var field in new[] { _search, _min, _max }) field.TextChanged += (_, _) => RefreshGridFromSnapshot();
         _quality.SelectedIndexChanged += (_, _) => RefreshGridFromSnapshot();
         Controls.Add(filters);
         Controls.Add(_lblError);
         Controls.Add(_lblHeader);
+        ClientSizeChanged += (_, _) =>
+        {
+            _lblHeader.MaximumSize = _lblError.MaximumSize = new Size(ClientSize.Width, 0);
+        };
 
         if (block.WindowWidth > 100 && block.WindowHeight > 100)
             Size = new Size(block.WindowWidth, block.WindowHeight);
