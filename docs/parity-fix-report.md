@@ -48,6 +48,12 @@ Tệp Poll: `docs/modbus-poll-parity-matrix.md`, `src/DBI.ModbusPoll.App/ChartFo
 
 Tệp driver: `src/DBI.Drivers.Modbus/ASCII/ModbusASCIIMaster.cs`, `src/DBI.Drivers.Modbus/Comm/ModbusConnectionOptions.cs`, `src/DBI.Drivers.Modbus/Comm/ModbusSerialPortAdapter.cs`, `src/DBI.Drivers.Modbus/RTU/ModbusRTUMaster.cs`.
 
+## Review fixes
+
+- Recent connections được nạp một lần. Khi kết nối, `RecentConnectionList.Merge` đưa profile vừa dùng lên đầu, giữ thứ tự các Id khác và giới hạn 10 mục. Danh sách cũ có bản trùng cũng được lọc khi mở ứng dụng.
+- Lần kết nối đầu trả về `true` khi thành công. Nếu thất bại và bật auto-reconnect, manager trả về `false`, giữ session và nguyên nhân lỗi. Form báo lỗi một lần và cập nhật status bar khi vòng thử lại đổi trạng thái. Khi tắt auto-reconnect, manager gỡ session và ném lại exception.
+- Thêm 5 test danh sách recent và 3 test TCP loopback cho hai nhánh lỗi, việc dispose và đường thành công có ghi/đọc register. Trên worktree sạch tại `b5cecb8`, build Debug và Release đều đạt 0 warning, 0 error. Mỗi cấu hình pass 57/57 test (49 cũ, 8 mới), 0 skip. Chưa chạy kịch bản tương tác trực tiếp với menu recent và hộp thoại lỗi.
+
 ## Nghiệm thu tiếp
 
 Ưu tiên đo RTS/echo/flow control bằng USB-RS485, chạy peer TLS có chứng chỉ và peer IPv6, kiểm tra các tunnel bị phân đoạn, sau đó chạy kịch bản VBA và MDI trên Windows 10/11. Danh sách từng mục, lý do và phép kiểm tra tiếp theo nằm trong [ma trận parity](modbus-poll-parity-matrix.md). Hướng dẫn đăng ký COM và chạy ví dụ nằm trong [automation](automation.md).
