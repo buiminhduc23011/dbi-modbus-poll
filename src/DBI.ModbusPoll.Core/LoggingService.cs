@@ -166,12 +166,43 @@ public sealed class ExcelLogService : IDisposable
     private readonly string _filePath;
     private readonly int _maxRowsPerSheet;
     private readonly object _gate = new();
-    private readonly Dictionary<string, List<string[]>> _sheets = new();
+    private sealed class Sheet : IDisposable
+    {
+        internal readonly FileStream Spool = new(Path.GetTempFileName(), FileMode.Open, FileAccess.ReadWrite,
+            FileShare.ReadWrite | FileShare.Delete, 4096, FileOptions.DeleteOnClose);
+        internal int Rows;
+        internal required string Name;
+        internal void Append(List<string> values)
+        {
+            var xml = new StringBuilder().Append("<row>");
+            foreach (var value in values)
+            {
+                if (Rows > 0 && double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) && double.IsFinite(number))
+                    xml.Append($"<c><v>{value}</v></c>");
+                else xml.Append($"<c t=\"inlineStr\"><is><t xml:space=\"preserve\">{SecurityElement.Escape(value)}</t></is></c>");
+            }
+            Spool.Write(Encoding.UTF8.GetBytes(xml.Append("</row>").ToString()));
+            Rows++;
+        }
+        public void Dispose() => Spool.Dispose();
+    }
+    private readonly Dictionary<string, Sheet> _sheets = new();
+    private readonly object _flushGate = new();
+    private readonly Timer _timer;
+    private long _version;
+    private long _savedVersion;
+    private bool _disposed;
+    public string? LastFlushError { get; private set; }
 
     public ExcelLogService(string filePath, int maxRowsPerSheet = 100_000)
     {
         _filePath = filePath;
-        _maxRowsPerSheet = Math.Max(10, maxRowsPerSheet);
+        _maxRowsPerSheet = Math.Clamp(maxRowsPerSheet, 10, 1_048_576);
+        _timer = new Timer(_ =>
+        {
+            try { FlushToFile(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { LastFlushError = ex.Message; }
+        }, null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
     }
 
     public string FilePath => _filePath;
@@ -180,10 +211,18 @@ public sealed class ExcelLogService : IDisposable
     {
         lock (_gate)
         {
-            string sheetName = SanitizeSheetName(block.Name);
-            if (!_sheets.TryGetValue(sheetName, out var rows))
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (!_sheets.TryGetValue(block.Id, out var sheet))
             {
-                rows = new List<string[]>();
+                string stem = SanitizeSheetName(block.Name);
+                string name = stem;
+                for (int suffix = 2; _sheets.Values.Any(s => s.Name.Equals(name, StringComparison.OrdinalIgnoreCase)); suffix++)
+                {
+                    string tail = $" ({suffix})";
+                    name = stem[..Math.Min(stem.Length, 31 - tail.Length)] + tail;
+                }
+                sheet = new Sheet { Name = name };
+                _sheets.Add(block.Id, sheet);
                 var header = new List<string> { "Timestamp" };
                 for (int i = 0; i < block.Quantity; i++)
                 {
@@ -191,11 +230,10 @@ public sealed class ExcelLogService : IDisposable
                     header.Add(string.IsNullOrWhiteSpace(cell.Name) ? $"{block.StartAddress + i}" : cell.Name);
                 }
                 header.Add("Status");
-                rows.Add([.. header]);
-                _sheets[sheetName] = rows;
+                sheet.Append(header);
             }
 
-            if (rows.Count >= _maxRowsPerSheet) return;
+            if (sheet.Rows >= _maxRowsPerSheet) return;
 
             bool isBit = ModbusAddress.IsBitFunction(block.Function);
             var row = new List<string> { snapshot.Timestamp.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture) };
@@ -211,71 +249,90 @@ public sealed class ExcelLogService : IDisposable
                 else row.Add("");
             }
             row.Add(snapshot.Quality == DataQuality.Good ? "OK" : (snapshot.ErrorMessage ?? snapshot.Quality.ToString()));
-            rows.Add([.. row]);
+            sheet.Append(row);
+            _version++;
         }
     }
 
     public void FlushToFile()
     {
-        lock (_gate)
+        lock (_flushGate)
         {
-            if (_sheets.Count == 0) return;
-            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(_filePath))!);
-            using var fs = new FileStream(_filePath, FileMode.Create, FileAccess.Write, FileShare.Read);
-            using var zip = new ZipArchive(fs, ZipArchiveMode.Create);
-
-            var sheetNames = _sheets.Keys.ToList();
-
-            // [Content_Types].xml
-            var ct = new StringBuilder();
-            ct.Append("""<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">""");
-            ct.Append("""<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>""");
-            ct.Append("""<Default Extension="xml" ContentType="application/xml"/>""");
-            ct.Append("""<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>""");
-            for (int i = 0; i < sheetNames.Count; i++)
-                ct.Append($"""<Override PartName="/xl/worksheets/sheet{i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>""");
-            ct.Append("</Types>");
-            WriteEntry(zip, "[Content_Types].xml", ct.ToString());
-
-            // _rels/.rels
-            WriteEntry(zip, "_rels/.rels",
-                """<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>""");
-
-            // xl/workbook.xml & xl/_rels/workbook.xml.rels
-            var wb = new StringBuilder("""<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>""");
-            var wbRels = new StringBuilder("""<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">""");
-            for (int i = 0; i < sheetNames.Count; i++)
+            (Sheet Sheet, long Length)[] sheets;
+            long version;
+            lock (_gate)
             {
-                string escaped = SecurityElement.Escape(sheetNames[i]) ?? $"Sheet{i + 1}";
-                wb.Append($"""<sheet name="{escaped}" sheetId="{i + 1}" r:id="rId{i + 1}"/>""");
-                wbRels.Append($"""<Relationship Id="rId{i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet{i + 1}.xml"/>""");
-            }
-            wb.Append("</sheets></workbook>");
-            wbRels.Append("</Relationships>");
-            WriteEntry(zip, "xl/workbook.xml", wb.ToString());
-            WriteEntry(zip, "xl/_rels/workbook.xml.rels", wbRels.ToString());
-
-            // Worksheets
-            for (int i = 0; i < sheetNames.Count; i++)
-            {
-                var rows = _sheets[sheetNames[i]];
-                var ws = new StringBuilder("""<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>""");
-                for (int r = 0; r < rows.Count; r++)
+                if (_savedVersion == _version || _disposed) return;
+                version = _version;
+                sheets = _sheets.Values.Select(sheet =>
                 {
-                    ws.Append($"""<row r="{r + 1}">""");
-                    for (int c = 0; c < rows[r].Length; c++)
-                    {
-                        string val = rows[r][c];
-                        if (r > 0 && double.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out _))
-                            ws.Append($"""<c><v>{val}</v></c>""");
-                        else
-                            ws.Append($"""<c t="inlineStr"><is><t>{SecurityElement.Escape(val)}</t></is></c>""");
-                    }
-                    ws.Append("</row>");
-                }
-                ws.Append("</sheetData></worksheet>");
-                WriteEntry(zip, $"xl/worksheets/sheet{i + 1}.xml", ws.ToString());
+                    sheet.Spool.Flush();
+                    return (sheet, sheet.Spool.Length);
+                }).ToArray();
             }
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(_filePath))!);
+            string temp = _filePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                using (var fs = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                using (var zip = new ZipArchive(fs, ZipArchiveMode.Create)) WriteWorkbook(zip, sheets);
+                File.Move(temp, _filePath, overwrite: true);
+                _savedVersion = version;
+                LastFlushError = null;
+            }
+            finally { File.Delete(temp); }
+        }
+    }
+
+    private static void WriteWorkbook(ZipArchive zip, (Sheet Sheet, long Length)[] sheets)
+    {
+        var sheetNames = sheets.Select(s => s.Sheet.Name).ToList();
+
+        // [Content_Types].xml
+        var ct = new StringBuilder();
+        ct.Append("""<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">""");
+        ct.Append("""<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>""");
+        ct.Append("""<Default Extension="xml" ContentType="application/xml"/>""");
+        ct.Append("""<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>""");
+        for (int i = 0; i < sheetNames.Count; i++)
+            ct.Append($"""<Override PartName="/xl/worksheets/sheet{i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>""");
+        ct.Append("</Types>");
+        WriteEntry(zip, "[Content_Types].xml", ct.ToString());
+
+        // _rels/.rels
+        WriteEntry(zip, "_rels/.rels",
+            """<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>""");
+
+        // xl/workbook.xml & xl/_rels/workbook.xml.rels
+        var wb = new StringBuilder("""<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>""");
+        var wbRels = new StringBuilder("""<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">""");
+        for (int i = 0; i < sheetNames.Count; i++)
+        {
+            string escaped = SecurityElement.Escape(sheetNames[i]) ?? $"Sheet{i + 1}";
+            wb.Append($"""<sheet name="{escaped}" sheetId="{i + 1}" r:id="rId{i + 1}"/>""");
+            wbRels.Append($"""<Relationship Id="rId{i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet{i + 1}.xml"/>""");
+        }
+        wb.Append("</sheets></workbook>");
+        wbRels.Append("</Relationships>");
+        WriteEntry(zip, "xl/workbook.xml", wb.ToString());
+        WriteEntry(zip, "xl/_rels/workbook.xml.rels", wbRels.ToString());
+
+        // Worksheets
+        for (int i = 0; i < sheetNames.Count; i++)
+        {
+            var (sheet, remaining) = sheets[i];
+            using var source = new FileStream(sheet.Spool.Name, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var target = zip.CreateEntry($"xl/worksheets/sheet{i + 1}.xml").Open();
+            target.Write("""<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>"""u8);
+            byte[] buffer = new byte[65536];
+            while (remaining > 0)
+            {
+                int n = source.Read(buffer, 0, (int)Math.Min(buffer.Length, remaining));
+                if (n == 0) throw new EndOfStreamException("Truncated worksheet spool");
+                target.Write(buffer, 0, n);
+                remaining -= n;
+            }
+            target.Write("</sheetData></worksheet>"u8);
         }
     }
 
@@ -294,5 +351,16 @@ public sealed class ExcelLogService : IDisposable
         return clean.Length > 31 ? clean[..31] : clean;
     }
 
-    public void Dispose() => FlushToFile();
+    public void Dispose()
+    {
+        lock (_flushGate)
+        lock (_gate)
+        {
+            if (_disposed) return;
+            FlushToFile();
+            _timer.Dispose();
+            _disposed = true;
+            foreach (var sheet in _sheets.Values) sheet.Dispose();
+        }
+    }
 }

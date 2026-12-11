@@ -6,6 +6,7 @@ public sealed class WriteDialog : Form
 {
     private readonly ModbusSession _session;
     private readonly WriteSafetyService _safety;
+    private readonly CancellationTokenSource _closed = new();
     private readonly CellConfig? _cell;
     private readonly bool _isBit;
     private readonly DisplayFormat _format;
@@ -32,10 +33,12 @@ public sealed class WriteDialog : Form
         string? initialTypedChar = null,
         PollBlock? selection = null, int[]? offsets = null)
     {
+        ContextHelp.Attach(this);
         _selection = selection;
         _offsets = offsets;
         _session = session;
         _safety = safety;
+        FormClosed += (_, _) => { _closed.Cancel(); _closed.Dispose(); };
         _cell = cell;
         _isBit = isBit;
         _format = format;
@@ -98,7 +101,12 @@ public sealed class WriteDialog : Form
         var btns = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, AutoSize = true };
         var btnCancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Width = 85 };
         var btnSend = new Button { Text = "Send", Width = 85 };
-        btnSend.Click += async (_, _) => await SendAsync();
+        btnSend.Click += async (_, _) =>
+        {
+            btnSend.Enabled = false;
+            try { await SendAsync(); }
+            finally { if (!IsDisposed) btnSend.Enabled = true; }
+        };
         btns.Controls.AddRange([btnCancel, btnSend]);
         root.Controls.Add(btns, 0, 7);
         root.SetColumnSpan(btns, 2);
@@ -133,24 +141,29 @@ public sealed class WriteDialog : Form
             {
                 var values = input.Replace("\r", "").Split(['\n', '\t']);
                 var plan = WritePlanner.Build(_selection, _offsets, values, _safety);
-                if (_isBit) await _session.WriteMultipleCoilsAsync(slave, plan.Address, plan.Coils);
+                if (_isBit) await _session.WriteMultipleCoilsAsync(slave, plan.Address, plan.Coils, _closed.Token);
                 else
                 {
-                    await _session.WriteMultipleRegistersAsync(slave, plan.Address, plan.Registers);
+                    await _session.WriteMultipleRegistersAsync(slave, plan.Address, plan.Registers, _closed.Token);
                     readBackOk = await _safety.VerifyReadBackRegistersAsync(_session, slave, plan.Address, plan.Registers);
                 }
             }
             else if (_isBit)
             {
                 bool[] vals = input.Split([',', ' ', ';'], StringSplitOptions.RemoveEmptyEntries)
-                    .Select(s => s is "1" or "true" or "TRUE" or "ON" or "on").ToArray();
+                    .Select(s => s.ToUpperInvariant() switch
+                    {
+                        "1" or "TRUE" or "ON" => true,
+                        "0" or "FALSE" or "OFF" => false,
+                        _ => throw new FormatException($"Invalid coil value '{s}'.")
+                    }).ToArray();
                 if (vals.Length == 0) throw new FormatException("Enter 0/1 or true/false.");
                 _safety.ValidateBeforeWrite(_cell, vals[0] ? 1 : 0);
 
                 if (fn == ModbusFunction.WriteSingleCoil && vals.Length == 1)
-                    await _session.WriteSingleCoilAsync(slave, addr, vals[0]);
+                    await _session.WriteSingleCoilAsync(slave, addr, vals[0], _closed.Token);
                 else
-                    await _session.WriteMultipleCoilsAsync(slave, addr, vals);
+                    await _session.WriteMultipleCoilsAsync(slave, addr, vals, _closed.Token);
             }
             else
             {
@@ -171,9 +184,9 @@ public sealed class WriteDialog : Form
                 }
 
                 if (fn == ModbusFunction.WriteSingleRegister && regs.Length == 1)
-                    await _session.WriteSingleRegisterAsync(slave, addr, regs[0]);
+                    await _session.WriteSingleRegisterAsync(slave, addr, regs[0], _closed.Token);
                 else
-                    await _session.WriteMultipleRegistersAsync(slave, addr, regs);
+                    await _session.WriteMultipleRegistersAsync(slave, addr, regs, _closed.Token);
 
                 if (slave != 0) readBackOk = await _safety.VerifyReadBackRegistersAsync(_session, slave, addr, regs);
             }

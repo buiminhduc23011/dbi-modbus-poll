@@ -13,6 +13,8 @@ public partial class Form1 : Form
     private readonly List<ConnectionProfile> _profiles = [];
     private readonly ConnectionManager _connections = new();
     private ModbusSession? SelectedSession => _connections.GetSession(_activeProfile.Id);
+    private string? _savedState;
+    private static string RecentPath => Path.ChangeExtension(AutosavePath, "connections.json");
     private bool _closing;
     private bool _shutdownComplete;
     private TextLogService? _textLogger;
@@ -40,7 +42,17 @@ public partial class Form1 : Form
     {
         InitializeComponent();
         _profiles.Add(_activeProfile);
-        _connections.Traffic += (_, record) => _trafficForm?.AppendRecord(record);
+        try
+        {
+            if (File.Exists(RecentPath)) _recentConnections.AddRange(
+                System.Text.Json.JsonSerializer.Deserialize<List<ConnectionProfile>>(File.ReadAllText(RecentPath), WorkspaceService.JsonOptions) ?? []);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { }
+        _connections.Traffic += (sender, record) =>
+        {
+            if (_trafficForm is { IsDisposed: false } monitor && sender is ModbusSession session)
+                monitor.AppendRecord(record with { Transport = $"{session.Profile?.Id} {record.Transport}" });
+        };
         Text = "DBI Modbus Poll";
         IsMdiContainer = true;
         WindowState = FormWindowState.Maximized;
@@ -60,19 +72,27 @@ public partial class Form1 : Form
                 try { await LoadWorkspaceFromPath(AutosavePath); return; } catch { }
             }
             OpenNewDataWindow();
+            _savedState = CaptureState();
         };
 
         FormClosing += async (_, e) =>
         {
             if (_shutdownComplete) return;
             e.Cancel = true;
-            if (_closing) return;
+            if (_closing || !ConfirmSave()) return;
             _closing = true;
             Enabled = false;
             await Task.Yield();
             _statusTimer.Stop();
             _autosaveTimer.Stop();
-            StopAllLogging();
+            if (!StopAllLogging())
+            {
+                Enabled = true;
+                _closing = false;
+                _statusTimer.Start();
+                _autosaveTimer.Start();
+                return;
+            }
             await _scheduler.DisposeAsync();
             await _connections.DisposeAsync();
             try { if (File.Exists(AutosavePath)) File.Delete(AutosavePath); } catch { }
@@ -121,6 +141,15 @@ public partial class Form1 : Form
         };
         selectConnection.DropDownItems.Add("Connections");
         mConn.DropDownItems.Add(selectConnection);
+        var recent = new ToolStripMenuItem("Recent connections");
+        mConn.DropDownOpening += (_, _) =>
+        {
+            recent.DropDownItems.Clear();
+            recent.Enabled = _recentConnections.Count > 0;
+            foreach (var profile in _recentConnections)
+                recent.DropDownItems.Add($"{profile.Name} ({profile.Summary})", null, async (_, _) => await ConnectProfileAsync(profile.Clone()));
+        };
+        mConn.DropDownItems.Add(recent);
 
         // Setup
         var mSetup = new ToolStripMenuItem("&Setup");
@@ -244,7 +273,7 @@ public partial class Form1 : Form
     private void OnBlockUpdated(object? sender, BlockSnapshot snapshot)
     {
         if (InvokeRequired) { if (IsHandleCreated && !_closing) BeginInvoke(() => OnBlockUpdated(sender, snapshot)); return; }
-        if (_windows.TryGetValue(snapshot.BlockId, out var win))
+        if (!_closing && _windows.TryGetValue(snapshot.BlockId, out var win))
         {
             win.UpdateSnapshot(snapshot);
             _textLogger?.LogSnapshot(win.Block, snapshot);
@@ -256,11 +285,29 @@ public partial class Form1 : Form
     {
         using var dlg = new ConnectionDialog(add ? null : _activeProfile);
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
-        _activeProfile = dlg.ResultProfile;
+        await ConnectProfileAsync(dlg.ResultProfile);
+    }
+
+    private async Task ConnectProfileAsync(ConnectionProfile profile)
+    {
+        _activeProfile = profile;
         _profiles.RemoveAll(p => p.Id == _activeProfile.Id);
         _profiles.Add(_activeProfile);
+        try
+        {
+            if (File.Exists(RecentPath)) _recentConnections.AddRange(
+                System.Text.Json.JsonSerializer.Deserialize<List<ConnectionProfile>>(File.ReadAllText(RecentPath), WorkspaceService.JsonOptions) ?? []);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { }
         _recentConnections.RemoveAll(p => p.Id == _activeProfile.Id);
         _recentConnections.Insert(0, _activeProfile.Clone());
+        if (_recentConnections.Count > 10) _recentConnections.RemoveRange(10, _recentConnections.Count - 10);
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(RecentPath)!);
+            File.WriteAllText(RecentPath, System.Text.Json.JsonSerializer.Serialize(_recentConnections, WorkspaceService.JsonOptions));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _lblHint.Text = ex.Message; }
         try { await _connections.ConnectAsync(_activeProfile); }
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "Connection Error"); }
         UpdateStatusBar();
@@ -282,6 +329,7 @@ public partial class Form1 : Form
 
     private void UpdateStatusBar()
     {
+        if (_excelLogger?.LastFlushError is { } error) _lblLogState.Text = $"Excel flush: {error}";
         var session = SelectedSession;
         if (session is null)
         {
@@ -348,21 +396,30 @@ public partial class Form1 : Form
 
     private void StartExcelLogging()
     {
-        using var dlg = new LogSetupDialog(excelMode: true, new TextLogConfig { FilePath = _logs.ExcelPath ?? "" });
+        using var dlg = new LogSetupDialog(excelMode: true, new TextLogConfig { FilePath = _logs.ExcelPath ?? "" }, _logs.ExcelMaxRows);
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
-        _excelLogger?.Dispose();
-        _excelLogger = new ExcelLogService(dlg.ResultConfig.FilePath);
+        try { _excelLogger?.Dispose(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        { MessageBox.Show(this, ex.Message, "Excel log"); return; }
+        _logs.ExcelMaxRows = dlg.ExcelMaxRows;
+        _excelLogger = new ExcelLogService(dlg.ResultConfig.FilePath, _logs.ExcelMaxRows);
         _logs.ExcelPath = dlg.ResultConfig.FilePath;
         _lblLogState.Text = $"Excel Log: {Path.GetFileName(_excelLogger.FilePath)}";
     }
 
-    private void StopAllLogging()
+    private bool StopAllLogging()
     {
         _textLogger?.Dispose();
         _textLogger = null;
-        _excelLogger?.Dispose();
+        try { _excelLogger?.Dispose(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show(this, $"Close the workbook or free the output path, then stop logging again.\n{ex.Message}", "Excel log");
+            return false;
+        }
         _excelLogger = null;
         _lblLogState.Text = "Log: Off";
+        return true;
     }
 
     private void OpenWindowFile()
@@ -405,8 +462,9 @@ public partial class Form1 : Form
 
     private async Task LoadWorkspaceFromPath(string path)
     {
+        if (!ConfirmSave()) return;
         var ws = WorkspaceService.LoadWorkspace(path);
-        StopAllLogging();
+        if (!StopAllLogging()) return;
         foreach (var child in MdiChildren) child.Close();
         foreach (var profile in _profiles.ToArray()) await _connections.DisconnectAsync(profile.Id);
         _profiles.Clear();
@@ -419,20 +477,38 @@ public partial class Form1 : Form
         _chartConfig = ws.Chart;
         _logs = ws.Logs ?? new();
         if (_chartConfig?.Open == true) ShowChart();
-        _workspacePath = path;
+        bool recovered = string.Equals(path, AutosavePath, StringComparison.OrdinalIgnoreCase);
+        _workspacePath = recovered ? null : path;
+        _savedState = recovered ? string.Empty : CaptureState();
     }
 
-    private void SaveWorkspaceFile(bool saveAs)
+    private bool SaveWorkspaceFile(bool saveAs)
     {
         string? path = saveAs ? null : _workspacePath;
         if (string.IsNullOrEmpty(path))
         {
             using var sfd = new SaveFileDialog { Filter = "DBI Poll Workspace|*.dbipoll", FileName = "workspace.dbipoll" };
-            if (sfd.ShowDialog(this) != DialogResult.OK) return;
+            if (sfd.ShowDialog(this) != DialogResult.OK) return false;
             path = sfd.FileName;
         }
-        WorkspaceService.SaveWorkspace(path, BuildWorkspaceDocument());
+        try { WorkspaceService.SaveWorkspace(path, BuildWorkspaceDocument()); }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, "Save workspace"); return false; }
         _workspacePath = path;
+        _savedState = CaptureState();
+        return true;
+    }
+
+    private string CaptureState()
+    {
+        var doc = BuildWorkspaceDocument();
+        return System.Text.Json.JsonSerializer.Serialize(new { doc.Connections, doc.Blocks, doc.Chart, doc.Logs }, WorkspaceService.JsonOptions);
+    }
+
+    private bool ConfirmSave()
+    {
+        if (_savedState is null || _savedState == CaptureState()) return true;
+        return MessageBox.Show(this, "Save changes to this workspace?", "Workspace", MessageBoxButtons.YesNoCancel,
+            MessageBoxIcon.Question) switch { DialogResult.Yes => SaveWorkspaceFile(false), DialogResult.No => true, _ => false };
     }
 
     private WorkspaceDocument BuildWorkspaceDocument()
@@ -493,24 +569,5 @@ public partial class Form1 : Form
             WorkspaceService.ExportMbs(sfd.FileName, win.Block, win.LatestSnapshot);
     }
 
-    private void ShowHelp()
-    {
-        MessageBox.Show(this,
-            "Keyboard Shortcuts (Modbus Poll Parity):\n" +
-            "  F3            Connection Setup\n" +
-            "  F8            Read/Write Definition\n" +
-            "  F6            Read/Write Once\n" +
-            "  Ctrl+N        New Data Window\n" +
-            "  Alt+A         Address Scan\n" +
-            "  Alt+T         Test Center\n" +
-            "  Alt+L         Text Logging\n" +
-            "  Alt+X         Excel Logging (.xlsx)\n" +
-            "  Alt+O         Stop Logging\n" +
-            "  Alt+R         Real-Time Chart\n" +
-            "  Alt+Shift+C   Conditional Colors\n" +
-            "  Ctrl+Shift+S  Scaling\n" +
-            "  Ctrl+Shift+V  Value Names\n" +
-            "  Double-click  Write Register / Coil",
-            "DBI Modbus Poll — Help (F1)", MessageBoxButtons.OK, MessageBoxIcon.Information);
-    }
+    private void ShowHelp() => ContextHelp.ShowTopic(ActiveMdiChild ?? this);
 }

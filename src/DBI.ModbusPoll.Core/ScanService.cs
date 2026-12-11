@@ -32,10 +32,10 @@ public static class ScanService
             {
                 string val = function switch
                 {
-                    ModbusFunction.ReadCoils => (await session.ReadCoilsAsync(slaveId, (uint)addr, 1, true).ConfigureAwait(false))[0] ? "1" : "0",
-                    ModbusFunction.ReadDiscreteInputs => (await session.ReadDiscreteInputsAsync(slaveId, (uint)addr, 1, true).ConfigureAwait(false))[0] ? "1" : "0",
-                    ModbusFunction.ReadInputRegisters => (await session.ReadInputRegistersAsync(slaveId, (uint)addr, 1, true).ConfigureAwait(false))[0].ToString(),
-                    _ => (await session.ReadHoldingRegistersAsync(slaveId, (uint)addr, 1, true).ConfigureAwait(false))[0].ToString()
+                    ModbusFunction.ReadCoils => (await session.ReadCoilsAsync(slaveId, (uint)addr, 1, true, ct).ConfigureAwait(false))[0] ? "1" : "0",
+                    ModbusFunction.ReadDiscreteInputs => (await session.ReadDiscreteInputsAsync(slaveId, (uint)addr, 1, true, ct).ConfigureAwait(false))[0] ? "1" : "0",
+                    ModbusFunction.ReadInputRegisters => (await session.ReadInputRegistersAsync(slaveId, (uint)addr, 1, true, ct).ConfigureAwait(false))[0].ToString(),
+                    _ => (await session.ReadHoldingRegistersAsync(slaveId, (uint)addr, 1, true, ct).ConfigureAwait(false))[0].ToString()
                 };
                 entry = new AddressScanEntry((ushort)addr, true, val, "OK");
             }
@@ -43,7 +43,7 @@ public static class ScanService
             {
                 entry = new AddressScanEntry((ushort)addr, false, "", $"Exception 0x{pex.ExceptionCode:X2}: {pex.Description}");
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!ct.IsCancellationRequested)
             {
                 entry = new AddressScanEntry((ushort)addr, false, "", ex.Message);
             }
@@ -82,16 +82,16 @@ public static class ScanService
                 switch (probeFunction)
                 {
                     case ModbusFunction.ReadCoils:
-                        await session.ReadCoilsAsync((byte)id, probeAddress, 1, true).ConfigureAwait(false);
+                        await session.ReadCoilsAsync((byte)id, probeAddress, 1, true, ct).ConfigureAwait(false);
                         break;
                     case ModbusFunction.ReadDiscreteInputs:
-                        await session.ReadDiscreteInputsAsync((byte)id, probeAddress, 1, true).ConfigureAwait(false);
+                        await session.ReadDiscreteInputsAsync((byte)id, probeAddress, 1, true, ct).ConfigureAwait(false);
                         break;
                     case ModbusFunction.ReadInputRegisters:
-                        await session.ReadInputRegistersAsync((byte)id, probeAddress, 1, true).ConfigureAwait(false);
+                        await session.ReadInputRegistersAsync((byte)id, probeAddress, 1, true, ct).ConfigureAwait(false);
                         break;
                     default:
-                        await session.ReadHoldingRegistersAsync((byte)id, probeAddress, 1, true).ConfigureAwait(false);
+                        await session.ReadHoldingRegistersAsync((byte)id, probeAddress, 1, true, ct).ConfigureAwait(false);
                         break;
                 }
                 sw.Stop();
@@ -103,7 +103,7 @@ public static class ScanService
                 // A Modbus exception still proves the slave exists on the bus!
                 entry = new SlaveScanEntry((byte)id, true, $"Responded (Exception 0x{pex.ExceptionCode:X2})", sw.Elapsed.TotalMilliseconds);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!ct.IsCancellationRequested)
             {
                 sw.Stop();
                 entry = new SlaveScanEntry((byte)id, false, ex.Message, sw.Elapsed.TotalMilliseconds);

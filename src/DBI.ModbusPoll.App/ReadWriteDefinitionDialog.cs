@@ -25,6 +25,7 @@ public sealed class ReadWriteDefinitionDialog : Form
 
     public ReadWriteDefinitionDialog(PollBlock block)
     {
+        ContextHelp.Attach(this);
         ResultBlock = block.Clone();
         Text = "Read/Write Definition (F8)";
         FormBorderStyle = FormBorderStyle.FixedDialog;

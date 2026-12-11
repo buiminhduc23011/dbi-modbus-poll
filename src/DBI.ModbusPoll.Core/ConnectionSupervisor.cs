@@ -25,14 +25,14 @@ public sealed class ConnectionSupervisor : IAsyncDisposable
         _cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         try
         {
-            await _session.ConnectAsync().ConfigureAwait(false);
+            await _session.ConnectAsync(ct).ConfigureAwait(false);
             _backoffMs = 1000;
             StatusMessage?.Invoke(this, "Connected");
         }
         catch (Exception ex)
         {
             StatusMessage?.Invoke(this, $"Connect failed: {ex.Message}");
-            if (!AutoReconnect) throw;
+            if (ct.IsCancellationRequested || !AutoReconnect) throw;
         }
 
         if (AutoReconnect)
@@ -59,7 +59,7 @@ public sealed class ConnectionSupervisor : IAsyncDisposable
                 await Task.Delay(_backoffMs, ct).ConfigureAwait(false);
                 try
                 {
-                    await _session.ConnectAsync().ConfigureAwait(false);
+                    await _session.ConnectAsync(ct).ConfigureAwait(false);
                     _backoffMs = 1000;
                     StatusMessage?.Invoke(this, "Reconnected");
                 }

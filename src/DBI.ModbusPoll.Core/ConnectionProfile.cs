@@ -75,6 +75,7 @@ public sealed class ConnectionProfile
         ResponseTimeoutMs = Math.Max(50, ResponseTimeoutMs),
         InterFrameDelayMs = Math.Max(0, InterFrameDelayMs),
         RtsEnable = RtsToggle,
+        ToggleRtsOnWrite = RtsToggle,
         KeepAlive = KeepAlive,
         RemoveEcho = RemoveEcho,
         RtsPreDelayMs = RtsPreDelayMs,

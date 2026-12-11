@@ -27,6 +27,7 @@ public sealed class ScanDialog : Form
 
     public ScanDialog(Func<ModbusSession?> sessionProvider, bool openSlaveScanTab = false)
     {
+        ContextHelp.Attach(this);
         _sessionProvider = sessionProvider;
         Text = "Address & Slave Scan";
         Size = new Size(740, 500);

@@ -7,6 +7,24 @@ namespace DBI.ModbusPoll.Tests;
 public sealed class WorkspaceAndLoggingTests
 {
     [Fact]
+    public async Task ExcelTimerPublishesWhileLoggerIsRunning()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.xlsx");
+        try
+        {
+            using var logger = new ExcelLogService(path);
+            var block = new PollBlock { Quantity = 1 };
+            logger.LogSnapshot(block, new() { BlockId = block.Id, Registers = [321], Quality = DataQuality.Good });
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+            while (!File.Exists(path)) await Task.Delay(100, timeout.Token);
+            using var workbook = ZipFile.OpenRead(path);
+            using var reader = new StreamReader(workbook.GetEntry("xl/worksheets/sheet1.xml")!.Open());
+            Assert.Contains("<v>321</v>", reader.ReadToEnd());
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
     public void WorkspaceRestoresChartAndLogPreferences()
     {
         string path = Path.GetTempFileName();
@@ -40,6 +58,12 @@ public sealed class WorkspaceAndLoggingTests
             var conn = new ConnectionProfile { Name = "PLC1", Transport = ModbusTransportType.Tcp, Host = "192.168.1.10", Port = 502 };
             var block = new PollBlock { Name = "MainBlock", ConnectionId = conn.Id, SlaveId = 2, StartAddress = 10, Quantity = 4 };
             block.GetOrCreateCell(0).Name = "Temp";
+            var display = block.GetOrCreateCell(0);
+            display.FontFamily = "Consolas";
+            display.FontSize = 14;
+            display.Scaling.Enabled = true;
+            display.ValueNames.Map[1] = "On";
+            display.ConditionalColors.Rule1.ForegroundHex = "#AABBCC";
             block.GetOrCreateCell(0).Format = DisplayFormat.FloatABCD;
 
             string wsPath = Path.Combine(dir, "test.dbipoll");
@@ -47,7 +71,13 @@ public sealed class WorkspaceAndLoggingTests
             var loadedWs = WorkspaceService.LoadWorkspace(wsPath);
             Assert.Single(loadedWs.Connections);
             Assert.Single(loadedWs.Blocks);
-            Assert.Equal("Temp", loadedWs.Blocks[0].Cells[0].Name);
+            var restoredCell = loadedWs.Blocks[0].Cells[0];
+            Assert.Equal("Temp", restoredCell.Name);
+            Assert.Equal("Consolas", restoredCell.FontFamily);
+            Assert.Equal(14f, restoredCell.FontSize);
+            Assert.True(restoredCell.Scaling.Enabled);
+            Assert.Equal("On", restoredCell.ValueNames.Map[1]);
+            Assert.Equal("#AABBCC", restoredCell.ConditionalColors.Rule1.ForegroundHex);
 
             string winPath = Path.Combine(dir, "win.dbipollwin");
             WorkspaceService.SaveWindow(winPath, block);
@@ -58,6 +88,11 @@ public sealed class WorkspaceAndLoggingTests
             string csvPath = Path.Combine(dir, "out.csv");
             WorkspaceService.ExportCsv(csvPath, block, snap);
             Assert.Contains("Temp", File.ReadAllText(csvPath));
+            foreach (char delimiter in new[] { ',', ';', '\t' })
+            {
+                WorkspaceService.ExportCsv(csvPath, block, snap, delimiter);
+                Assert.StartsWith($"Address{delimiter}PLC_Address{delimiter}", File.ReadLines(csvPath).First());
+            }
 
             string mbsPath = Path.Combine(dir, "out.mbs");
             WorkspaceService.ExportMbs(mbsPath, block, snap);
@@ -103,6 +138,10 @@ public sealed class WorkspaceAndLoggingTests
             using (var xl = new ExcelLogService(xlsxPath))
             {
                 xl.LogSnapshot(block, snap1);
+                xl.FlushToFile();
+                using (var live = ZipFile.OpenRead(xlsxPath))
+                using (var reader = new StreamReader(live.GetEntry("xl/worksheets/sheet1.xml")!.Open()))
+                    Assert.Contains("1500", reader.ReadToEnd());
                 xl.LogSnapshot(block, snap3);
             }
             Assert.True(File.Exists(xlsxPath));

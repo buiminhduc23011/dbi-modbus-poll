@@ -51,13 +51,14 @@ public sealed class TrafficMonitorForm : Form
 
     public void AppendRecord(ModbusTrafficRecord record)
     {
-        if (IsDisposed || _chkStop.Checked) return;
+        if (IsDisposed || !IsHandleCreated) return;
         if (InvokeRequired)
         {
             BeginInvoke(() => AppendRecord(record));
             return;
         }
 
+        if (_chkStop.Checked) return;
         string dir = record.IsTransmit ? "Tx" : "Rx";
         string line = $"{++_seq:D6}-{record.Timestamp.ToLocalTime():HH:mm:ss.fff} [{record.Transport}] {dir}: {record.Hex}";
         if (!string.IsNullOrEmpty(record.Decoded)) line += $"  // {record.Decoded}";

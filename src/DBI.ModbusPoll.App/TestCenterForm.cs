@@ -15,6 +15,7 @@ public sealed class TestCenterForm : Form
 
     public TestCenterForm(Func<ModbusSession?> sessionProvider)
     {
+        ContextHelp.Attach(this);
         _sessionProvider = sessionProvider;
         Text = "Test Center (Alt+T)";
         Size = new Size(760, 520);
@@ -93,8 +94,16 @@ public sealed class TestCenterForm : Form
                 if (_chkAddCrc.Checked) adu = ModbusCrcAndLrc.AppendCrc16(raw);
                 else if (_chkAsciiLrc.Checked) adu = Encoding.ASCII.GetBytes(ModbusCrcAndLrc.BuildAsciiFrame(raw));
                 AppendLine($"Tx ADU: {ModbusCrcAndLrc.FormatHexBytes(adu)}");
-                byte[] resp = await session.TransactRawAsync(adu);
-                AppendLine($"Rx ADU: {ModbusCrcAndLrc.FormatHexBytes(resp)}");
+                byte unit = session.Profile?.Transport switch
+                {
+                    ModbusTransportType.SerialAscii or ModbusTransportType.AsciiOverTcp or ModbusTransportType.AsciiOverUdp =>
+                        ModbusCrcAndLrc.ParseAsciiFrame(Encoding.ASCII.GetString(adu))[0],
+                    ModbusTransportType.SerialRtu or ModbusTransportType.RtuOverTcp or ModbusTransportType.RtuOverUdp => adu[0],
+                    _ => adu.Length >= 8 ? adu[6] : throw new FormatException("Incomplete MBAP header.")
+                };
+                byte[] resp = await session.TransactRawAsync(adu, expectResponse: unit != 0);
+                if (unit == 0) AppendLine("Broadcast sent (unconfirmed)");
+                else AppendLine($"Rx ADU: {ModbusCrcAndLrc.FormatHexBytes(resp)}");
             }
         }
         catch (Exception ex)

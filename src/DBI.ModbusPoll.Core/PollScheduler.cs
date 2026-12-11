@@ -66,7 +66,7 @@ public sealed class PollScheduler : IAsyncDisposable
     {
         if (!_runners.TryGetValue(blockId, out var runner))
             return Task.FromResult<BlockSnapshot?>(null);
-        return ExecutePollAsync(runner, once: true);
+        return ExecutePollAsync(runner, once: true, runner.Cts.Token);
     }
 
     private void RestartLoop(BlockRunner runner)
@@ -115,7 +115,7 @@ public sealed class PollScheduler : IAsyncDisposable
                 continue;
             }
 
-            await ExecutePollAsync(runner, once: false).ConfigureAwait(false);
+            await ExecutePollAsync(runner, once: false, ct).ConfigureAwait(false);
 
             int baseDelay = Math.Clamp(block.ScanRateMs, 10, 3_600_000);
             int jitterDelta = baseDelay >= 100 ? _jitter.Next(-baseDelay / 20, baseDelay / 20 + 1) : 0;
@@ -124,7 +124,7 @@ public sealed class PollScheduler : IAsyncDisposable
         }
     }
 
-    private async Task<BlockSnapshot?> ExecutePollAsync(BlockRunner runner, bool once)
+    private async Task<BlockSnapshot?> ExecutePollAsync(BlockRunner runner, bool once, CancellationToken ct)
     {
         var block = runner.Block;
         var session = runner.SessionResolver();
@@ -155,21 +155,22 @@ public sealed class PollScheduler : IAsyncDisposable
             switch (block.Function)
             {
                 case ModbusFunction.ReadCoils:
-                    coils = await session.ReadCoilsAsync(block.SlaveId, block.StartAddress, block.Quantity, once).ConfigureAwait(false);
+                    coils = await session.ReadCoilsAsync(block.SlaveId, block.StartAddress, block.Quantity, once, ct).ConfigureAwait(false);
                     break;
                 case ModbusFunction.ReadDiscreteInputs:
-                    coils = await session.ReadDiscreteInputsAsync(block.SlaveId, block.StartAddress, block.Quantity, once).ConfigureAwait(false);
+                    coils = await session.ReadDiscreteInputsAsync(block.SlaveId, block.StartAddress, block.Quantity, once, ct).ConfigureAwait(false);
                     break;
                 case ModbusFunction.ReadHoldingRegisters:
-                    regs = await session.ReadHoldingRegistersAsync(block.SlaveId, block.StartAddress, block.Quantity, once).ConfigureAwait(false);
+                    regs = await session.ReadHoldingRegistersAsync(block.SlaveId, block.StartAddress, block.Quantity, once, ct).ConfigureAwait(false);
                     break;
                 case ModbusFunction.ReadInputRegisters:
-                    regs = await session.ReadInputRegistersAsync(block.SlaveId, block.StartAddress, block.Quantity, once).ConfigureAwait(false);
+                    regs = await session.ReadInputRegistersAsync(block.SlaveId, block.StartAddress, block.Quantity, once, ct).ConfigureAwait(false);
                     break;
                 default:
-                    regs = await session.ReadHoldingRegistersAsync(block.SlaveId, block.StartAddress, block.Quantity, once).ConfigureAwait(false);
+                    regs = await session.ReadHoldingRegistersAsync(block.SlaveId, block.StartAddress, block.Quantity, once, ct).ConfigureAwait(false);
                     break;
             }
+            if (ct.IsCancellationRequested) return null;
             sw.Stop();
             var snap = new BlockSnapshot
             {
@@ -186,6 +187,7 @@ public sealed class PollScheduler : IAsyncDisposable
             BlockUpdated?.Invoke(this, snap);
             return snap;
         }
+        catch (Exception) when (ct.IsCancellationRequested) { return null; }
         catch (ModbusProtocolException pex)
         {
             sw.Stop();

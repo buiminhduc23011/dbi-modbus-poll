@@ -42,6 +42,7 @@ public sealed class ChartForm : Form
 
     public ChartForm(ChartConfig? config = null)
     {
+        ContextHelp.Attach(this);
         Text = "Real-Time Chart (Alt+R) — Max 12 Series";
         Size = new Size(920, 520);
 

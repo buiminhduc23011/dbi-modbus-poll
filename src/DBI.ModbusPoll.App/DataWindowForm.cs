@@ -63,6 +63,12 @@ public sealed class DataWindowForm : Form
         _grid.CellEndEdit += OnCellEndEdit;
         _grid.CellDoubleClick += OnCellDoubleClick;
         _grid.KeyDown += OnGridKeyDown;
+        _grid.KeyPress += (_, e) =>
+        {
+            if (_grid.CurrentCell?.ColumnIndex != 2 || !(char.IsDigit(e.KeyChar) || e.KeyChar == '-')) return;
+            e.Handled = true;
+            OpenWriteForRow(GetActiveRowIndex(), e.KeyChar.ToString());
+        };
 
         Controls.Add(_grid);
         var filters = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true };
@@ -87,6 +93,7 @@ public sealed class DataWindowForm : Form
             Location = new Point(block.WindowX, block.WindowY);
         }
 
+        if (Enum.TryParse<FormWindowState>(block.WindowState, out var savedState)) WindowState = savedState;
         _uiTimer.Tick += (_, _) => FlushPendingSnapshot();
         _uiTimer.Start();
         FormClosed += (_, _) =>
@@ -548,7 +555,10 @@ public sealed class DataWindowForm : Form
         ushort addr = (ushort)(Block.StartAddress + rowIndex);
         bool isBit = ModbusAddress.IsBitFunction(Block.Function);
         string currentVal = _grid.Rows[rowIndex].Cells[2].Value?.ToString() ?? "0";
-        if (isBit) currentVal = currentVal.StartsWith('1') ? "1" : "0";
+        if (Block.AddressInCell && currentVal.IndexOf(" = ", StringComparison.Ordinal) is var sep && sep >= 0)
+            currentVal = currentVal[(sep + 3)..];
+        if (isBit && _latestSnapshot is { Quality: DataQuality.Good } snap && rowIndex < snap.Coils.Length)
+            currentVal = snap.Coils[rowIndex] ? "1" : "0";
 
         using var dlg = new WriteDialog(session, _safety, Block.SlaveId, addr, isBit, cell.Format, currentVal, cell, initialChar);
         dlg.ShowDialog(this);

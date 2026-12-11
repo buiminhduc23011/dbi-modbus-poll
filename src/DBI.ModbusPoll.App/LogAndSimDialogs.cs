@@ -16,10 +16,14 @@ public sealed class LogSetupDialog : Form
     private readonly CheckBox _chkFlush = new() { Text = "Auto Flush", Checked = true, AutoSize = true };
     private readonly CheckBox _chkMidnight = new() { Text = "New File at Midnight", AutoSize = true };
 
+    private readonly NumericUpDown _maxRows = new() { Minimum = 10, Maximum = 1_048_576, Dock = DockStyle.Fill };
+    public int ExcelMaxRows => (int)_maxRows.Value;
+    private readonly CheckBox _address = new() { Text = "Include Address", AutoSize = true, Checked = true };
     public TextLogConfig ResultConfig { get; } = new();
 
-    public LogSetupDialog(bool excelMode = false, TextLogConfig? saved = null)
+    public LogSetupDialog(bool excelMode = false, TextLogConfig? saved = null, int excelMaxRows = 100_000)
     {
+        ContextHelp.Attach(this);
         Text = excelMode ? "Excel Logging Setup (Alt+X)" : "Text Logging Setup (Alt+L)";
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
@@ -52,6 +56,12 @@ public sealed class LogSetupDialog : Form
         root.Controls.Add(btnBrowse, 2, 0);
 
         int row = 1;
+        if (excelMode)
+        {
+            _maxRows.Value = Math.Clamp(excelMaxRows, 10, 1_048_576);
+            root.Controls.Add(new Label { Text = "Rows per sheet" }, 0, row);
+            root.Controls.Add(_maxRows, 1, row++);
+        }
         if (!excelMode)
         {
             _cmbDelimiter.Items.AddRange(Enum.GetValues<LogDelimiter>().Cast<object>().ToArray());
@@ -77,6 +87,7 @@ public sealed class LogSetupDialog : Form
             checks.Controls.Add(_chkAppend, 1, 2);
             checks.Controls.Add(_chkFlush, 0, 3);
             checks.Controls.Add(_chkMidnight, 1, 3);
+            checks.Controls.Add(_address, 0, 4);
             root.Controls.Add(checks, 0, row);
             root.SetColumnSpan(checks, 3);
             row++;
@@ -97,7 +108,7 @@ public sealed class LogSetupDialog : Form
             _chkAppend.Checked = saved.AppendToFile;
             _chkFlush.Checked = saved.AutoFlush;
             _chkMidnight.Checked = saved.NewFileAtMidnight;
-            ResultConfig.IncludeAddress = saved.IncludeAddress;
+            _address.Checked = saved.IncludeAddress;
         }
         var btnOk = new Button { Text = "Start Log", Width = 85 };
         btnOk.Click += (_, _) =>
@@ -108,6 +119,7 @@ public sealed class LogSetupDialog : Form
             ResultConfig.IntervalSeconds = (int)_numInterval.Value;
             ResultConfig.LogOnChangeOnly = _chkOnChange.Checked;
             ResultConfig.LogErrors = _chkErrors.Checked;
+            ResultConfig.IncludeAddress = _address.Checked;
             ResultConfig.IncludeDate = _chkDate.Checked;
             ResultConfig.IncludeMilliseconds = _chkMs.Checked;
             ResultConfig.IncludeHeader = _chkHeader.Checked;

@@ -46,6 +46,7 @@ public sealed class ConnectionDialog : Form
         StartPosition = FormStartPosition.CenterParent;
         ClientSize = new Size(580, 615);
 
+        ContextHelp.Attach(this);
         BuildLayout();
         LoadFromProfile(ResultProfile);
     }

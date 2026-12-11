@@ -19,6 +19,7 @@ public sealed class ChartConfig
 public sealed class LogSettings
 {
     public TextLogConfig? Text { get; set; }
+    public int ExcelMaxRows { get; set; } = 100_000;
     public string? ExcelPath { get; set; }
 }
 

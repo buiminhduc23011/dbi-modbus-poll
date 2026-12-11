@@ -60,6 +60,7 @@ public sealed class DisplayAndAddressTests
         Assert.Equal(50.0, scaled, 3);
 
         var names = ValueNamesConfig.ParseText("0=Idle\n1=Running\n2=Fault");
+        Assert.Equal(names.Map, ValueNamesConfig.ParseText(names.ToText()).Map);
         Assert.Equal("Running (1)", ValueCodec.FormatRegister([1], 0, DisplayFormat.Unsigned, null, names).Text);
 
         var colors = new ConditionalColorsConfig

@@ -31,4 +31,12 @@ try {
             if ($path.EndsWith('InprocServer32')) { $key.SetValue('ThreadingModel', 'Both') }
         } finally { $key.Close() }
     }
+    if ($Unregister) {
+        foreach ($path in @("TypeLib\$libId\1.0\0", "TypeLib\$libId\1.0", "TypeLib\$libId") + @($ids.Values | ForEach-Object { "CLSID\$_" }) + @($ids.Keys | ForEach-Object { "DBIModbusPoll.$_" })) {
+            $key = $classes.OpenSubKey($path)
+            if (!$key) { continue }
+            try { $empty = $key.SubKeyCount -eq 0 -and $key.ValueCount -eq 0 } finally { $key.Close() }
+            if ($empty) { $classes.DeleteSubKey($path, $false) }
+        }
+    }
 } finally { $classes.Close() }

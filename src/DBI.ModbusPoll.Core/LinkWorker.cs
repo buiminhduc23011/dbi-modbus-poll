@@ -12,16 +12,26 @@ public sealed class LinkWorker : IAsyncDisposable
 
     public LinkWorker() => runner = Task.Run(RunAsync);
 
-    public Task<T> EnqueueAsync<T>(Func<T> operation, bool interactive = false)
+    public Task<T> EnqueueAsync<T>(Func<T> operation, bool interactive = false) => EnqueueAsync(operation, interactive, default);
+
+    public Task<T> EnqueueAsync<T>(Func<T> operation, bool interactive, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(operation);
         var completion = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (gate)
         {
             ObjectDisposedException.ThrowIf(stopping, this);
+            int claimed = 0;
+            var registration = ct.Register(() =>
+            {
+                if (Interlocked.Exchange(ref claimed, 1) == 0) completion.TrySetCanceled(ct);
+            });
             (interactive ? priority : normal).Enqueue(() =>
             {
+                registration.Dispose();
+                if (Interlocked.Exchange(ref claimed, 1) != 0) return;
                 try { completion.TrySetResult(operation()); }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { completion.TrySetCanceled(ct); }
                 catch (Exception ex) { completion.TrySetException(ex); }
             });
             available.Release();

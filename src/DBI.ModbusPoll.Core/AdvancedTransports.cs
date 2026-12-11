@@ -321,10 +321,11 @@ public sealed class UnifiedMasterTransportSession : PduTransportSessionBase
     {
         _master = master ?? throw new ArgumentNullException(nameof(master));
         _transportName = transportName;
-        if (_master is ModbusTCPMaster tcp)
-        {
-            tcp.Traffic += (_, e) => EmitTraffic(e.IsTransmit, e.Data, _transportName, e.Elapsed, error: e.Error?.Message);
-        }
+        void Forward(object? sender, ModbusTrafficEventArgs e) =>
+            EmitTraffic(e.IsTransmit, e.Data, _transportName, e.Elapsed, error: e.Error?.Message);
+        if (_master is ModbusTCPMaster tcp) tcp.Traffic += Forward;
+        if (_master is ModbusRTUMaster rtu) rtu.Traffic += Forward;
+        if (_master is ModbusASCIIMaster ascii) ascii.Traffic += Forward;
     }
 
     public override bool IsConnected => _master.IsConnected;
@@ -387,8 +388,8 @@ public sealed class UnifiedMasterTransportSession : PduTransportSessionBase
 
     private T ExecuteWithTraffic<T>(byte unitId, byte fc, Func<T> action)
     {
-        // ModbusTCPMaster already emits low-level Traffic events; for RTU/ASCII emit synthetic summary if needed
-        if (_master is ModbusTCPMaster)
+        // Built-in masters report wire frames. Other injected master implementations only expose operations.
+        if (_master is ModbusTCPMaster or ModbusRTUMaster or ModbusASCIIMaster)
             return action();
 
         var sw = Stopwatch.StartNew();
@@ -705,6 +706,23 @@ public sealed class ModbusStreamTransportSession : PduTransportSessionBase
         {
             byte[] tail = ReadExact(stream, 8);
             return [head[0], head[1], .. tail];
+        }
+        if (fc == 43)
+        {
+            // MEI 14 returns a fixed header followed by length-prefixed objects and CRC.
+            byte[] header = ReadExact(stream, 6);
+            if (header[0] != 14) throw new ModbusInvalidResponseException("Expected MEI 14");
+            var frame = new List<byte>(256) { head[0], head[1] };
+            frame.AddRange(header);
+            for (int i = 0; i < header[5]; i++)
+            {
+                byte[] descriptor = ReadExact(stream, 2);
+                if (frame.Count + 4 + descriptor[1] > 256) throw new ModbusInvalidResponseException("Device identification response too long");
+                frame.AddRange(descriptor);
+                frame.AddRange(ReadExact(stream, descriptor[1]));
+            }
+            frame.AddRange(ReadExact(stream, 2));
+            return frame.ToArray();
         }
         // Fallback: read available bytes
         byte[] buf = new byte[256];

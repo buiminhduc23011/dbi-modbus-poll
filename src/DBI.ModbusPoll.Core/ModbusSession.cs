@@ -66,7 +66,8 @@ public sealed class ModbusSession : IAsyncDisposable
         StateChanged?.Invoke(this, next);
     }
 
-    public Task ConnectAsync() => _worker.EnqueueAsync(() =>
+    public Task ConnectAsync() => ConnectAsync(default);
+    public Task ConnectAsync(CancellationToken ct) => _worker.EnqueueAsync(() =>
     {
         SetState(ConnectionState.Connecting);
         try
@@ -82,7 +83,7 @@ public sealed class ModbusSession : IAsyncDisposable
             SetState(ConnectionState.Error);
             throw;
         }
-    }, interactive: true);
+    }, interactive: true, ct);
 
     public Task DisconnectAsync() => _worker.EnqueueAsync(() =>
     {
@@ -92,28 +93,44 @@ public sealed class ModbusSession : IAsyncDisposable
     }, interactive: true);
 
     public Task<bool[]> ReadCoilsAsync(byte unit, uint address, ushort count, bool once = false)
-        => ExecuteReadAsync(() => _transport.ReadCoils(unit, checked((ushort)address), count), once);
+        => ReadCoilsAsync(unit, address, count, once, default);
+
+    public Task<bool[]> ReadCoilsAsync(byte unit, uint address, ushort count, bool once, CancellationToken ct)
+        => ExecuteReadAsync(() => _transport.ReadCoils(unit, checked((ushort)address), count), once, ct);
 
     public Task<bool[]> ReadDiscreteInputsAsync(byte unit, uint address, ushort count, bool once = false)
-        => ExecuteReadAsync(() => _transport.ReadDiscreteInputs(unit, checked((ushort)address), count), once);
+        => ReadDiscreteInputsAsync(unit, address, count, once, default);
+
+    public Task<bool[]> ReadDiscreteInputsAsync(byte unit, uint address, ushort count, bool once, CancellationToken ct)
+        => ExecuteReadAsync(() => _transport.ReadDiscreteInputs(unit, checked((ushort)address), count), once, ct);
 
     public Task<ushort[]> ReadHoldingRegistersAsync(byte unit, uint address, ushort count, bool once = false)
-        => ExecuteReadAsync(() => _transport.ReadHoldingRegisters(unit, checked((ushort)address), count), once);
+        => ReadHoldingRegistersAsync(unit, address, count, once, default);
+
+    public Task<ushort[]> ReadHoldingRegistersAsync(byte unit, uint address, ushort count, bool once, CancellationToken ct)
+        => ExecuteReadAsync(() => _transport.ReadHoldingRegisters(unit, checked((ushort)address), count), once, ct);
 
     public Task<ushort[]> ReadInputRegistersAsync(byte unit, uint address, ushort count, bool once = false)
-        => ExecuteReadAsync(() => _transport.ReadInputRegisters(unit, checked((ushort)address), count), once);
+        => ReadInputRegistersAsync(unit, address, count, once, default);
 
-    public Task WriteSingleCoilAsync(byte unit, uint address, bool value)
-        => ExecuteWriteAsync(() => _transport.WriteSingleCoil(unit, checked((ushort)address), value), unit != 0);
+    public Task<ushort[]> ReadInputRegistersAsync(byte unit, uint address, ushort count, bool once, CancellationToken ct)
+        => ExecuteReadAsync(() => _transport.ReadInputRegisters(unit, checked((ushort)address), count), once, ct);
 
-    public Task WriteSingleRegisterAsync(byte unit, uint address, ushort value)
-        => ExecuteWriteAsync(() => _transport.WriteSingleRegister(unit, checked((ushort)address), value), unit != 0);
+    public Task WriteSingleCoilAsync(byte unit, uint address, bool value) => WriteSingleCoilAsync(unit, address, value, default);
+    public Task WriteSingleCoilAsync(byte unit, uint address, bool value, CancellationToken ct)
+        => ExecuteWriteAsync(() => _transport.WriteSingleCoil(unit, checked((ushort)address), value), unit != 0, ct);
 
-    public Task WriteMultipleCoilsAsync(byte unit, uint address, bool[] values)
-        => ExecuteWriteAsync(() => _transport.WriteMultipleCoils(unit, checked((ushort)address), values), unit != 0);
+    public Task WriteSingleRegisterAsync(byte unit, uint address, ushort value) => WriteSingleRegisterAsync(unit, address, value, default);
+    public Task WriteSingleRegisterAsync(byte unit, uint address, ushort value, CancellationToken ct)
+        => ExecuteWriteAsync(() => _transport.WriteSingleRegister(unit, checked((ushort)address), value), unit != 0, ct);
 
-    public Task WriteMultipleRegistersAsync(byte unit, uint address, ushort[] values)
-        => ExecuteWriteAsync(() => _transport.WriteMultipleRegisters(unit, checked((ushort)address), values), unit != 0);
+    public Task WriteMultipleCoilsAsync(byte unit, uint address, bool[] values) => WriteMultipleCoilsAsync(unit, address, values, default);
+    public Task WriteMultipleCoilsAsync(byte unit, uint address, bool[] values, CancellationToken ct)
+        => ExecuteWriteAsync(() => _transport.WriteMultipleCoils(unit, checked((ushort)address), values), unit != 0, ct);
+
+    public Task WriteMultipleRegistersAsync(byte unit, uint address, ushort[] values) => WriteMultipleRegistersAsync(unit, address, values, default);
+    public Task WriteMultipleRegistersAsync(byte unit, uint address, ushort[] values, CancellationToken ct)
+        => ExecuteWriteAsync(() => _transport.WriteMultipleRegisters(unit, checked((ushort)address), values), unit != 0, ct);
 
     // Extended Modbus Functions (FC08, FC11, FC17, FC22, FC23, FC43/14)
 
@@ -154,7 +171,7 @@ public sealed class ModbusSession : IAsyncDisposable
         {
             byte[] resp = _transport.TransactPdu(unit, ModbusPduCodec.BuildMaskWriteRegisterPdu(address, andMask, orMask), expectResponse: unit != 0);
             if (unit != 0) ModbusPduCodec.CheckExceptionAndFc(0x16, resp);
-        });
+        }, unit != 0);
 
     public Task<ushort[]> ReadWriteMultipleRegistersAsync(byte unit, ushort readAddress, ushort readCount, ushort writeAddress, ushort[] writeValues)
         => ExecuteWriteWithResultAsync(() =>
@@ -197,7 +214,7 @@ public sealed class ModbusSession : IAsyncDisposable
     public Task<byte[]> TransactRawAsync(byte[] adu, bool expectResponse = true)
         => ExecuteWriteWithResultAsync(() => _transport.TransactRaw(adu, expectResponse), expectResponse);
 
-    private Task<T> ExecuteReadAsync<T>(Func<T> op, bool once)
+    private Task<T> ExecuteReadAsync<T>(Func<T> op, bool once, CancellationToken ct = default)
     {
         int retries = Math.Clamp(_profile?.Retries ?? 0, 0, 3);
         return _worker.EnqueueAsync(() =>
@@ -205,6 +222,7 @@ public sealed class ModbusSession : IAsyncDisposable
             Exception? last = null;
             for (int attempt = 0; attempt <= retries; attempt++)
             {
+                ct.ThrowIfCancellationRequested();
                 var sw = Stopwatch.StartNew();
                 Diagnostics.TxCount++;
                 try
@@ -237,12 +255,12 @@ public sealed class ModbusSession : IAsyncDisposable
                 }
             }
             throw last!;
-        }, interactive: once);
+        }, interactive: once, ct);
     }
 
-    private Task ExecuteWriteAsync(Action op, bool expectResponse = true) => ExecuteWriteWithResultAsync(() => { op(); return true; }, expectResponse);
+    private Task ExecuteWriteAsync(Action op, bool expectResponse = true, CancellationToken ct = default) => ExecuteWriteWithResultAsync(() => { op(); return true; }, expectResponse, ct);
 
-    private Task<T> ExecuteWriteWithResultAsync<T>(Func<T> op, bool expectResponse = true)
+    private Task<T> ExecuteWriteWithResultAsync<T>(Func<T> op, bool expectResponse = true, CancellationToken ct = default)
     {
         // Never auto-retry writes
         return _worker.EnqueueAsync(() =>
@@ -274,7 +292,7 @@ public sealed class ModbusSession : IAsyncDisposable
                 if (!_transport.IsConnected) SetState(ConnectionState.Error);
                 throw;
             }
-        }, interactive: true);
+        }, interactive: true, ct);
     }
 
     public async ValueTask DisposeAsync()
