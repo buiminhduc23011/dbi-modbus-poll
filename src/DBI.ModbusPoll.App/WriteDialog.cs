@@ -17,6 +17,8 @@ public sealed class WriteDialog : Form
     private readonly CheckBox _chkCloseOnOk = new() { Text = "Close dialog on Response OK", Checked = true, AutoSize = true };
     private readonly Label _lblStatus = new() { AutoSize = true, ForeColor = Color.Navy };
     private readonly string _oldValueText;
+    private readonly PollBlock? _selection;
+    private readonly int[]? _offsets;
 
     public WriteDialog(
         ModbusSession session,
@@ -27,8 +29,11 @@ public sealed class WriteDialog : Form
         DisplayFormat format,
         string currentValue,
         CellConfig? cell = null,
-        string? initialTypedChar = null)
+        string? initialTypedChar = null,
+        PollBlock? selection = null, int[]? offsets = null)
     {
+        _selection = selection;
+        _offsets = offsets;
         _session = session;
         _safety = safety;
         _cell = cell;
@@ -66,6 +71,15 @@ public sealed class WriteDialog : Form
             _cmbFunction.SelectedItem = format.RegisterWidth() > 1 ? ModbusFunction.WriteMultipleRegisters : ModbusFunction.WriteSingleRegister;
         }
 
+        if (selection is not null)
+        {
+            ClientSize = new Size(520, 440);
+            _numAddress.Enabled = _numSlaveId.Enabled = _cmbFunction.Enabled = false;
+            _cmbFunction.SelectedItem = isBit ? ModbusFunction.WriteMultipleCoils : ModbusFunction.WriteMultipleRegisters;
+            _txtValue.Multiline = true;
+            _txtValue.ScrollBars = ScrollBars.Vertical;
+            _txtValue.Height = 100;
+        }
         root.Controls.Add(new Label { Text = "Slave ID (0=Bcast):", AutoSize = true, Anchor = AnchorStyles.Left }, 0, 0);
         root.Controls.Add(_numSlaveId, 1, 0);
         root.Controls.Add(new Label { Text = "Address (Base 0):", AutoSize = true, Anchor = AnchorStyles.Left }, 0, 1);
@@ -73,7 +87,7 @@ public sealed class WriteDialog : Form
         root.Controls.Add(new Label { Text = "Function:", AutoSize = true, Anchor = AnchorStyles.Left }, 0, 2);
         root.Controls.Add(_cmbFunction, 1, 2);
         root.Controls.Add(new Label { Text = "Current Value:", AutoSize = true, Anchor = AnchorStyles.Left }, 0, 3);
-        root.Controls.Add(new Label { Text = currentValue, AutoSize = true, Anchor = AnchorStyles.Left }, 1, 3);
+        root.Controls.Add(new TextBox { Text = currentValue, ReadOnly = true, Multiline = selection is not null, Height = selection is null ? 24 : 78, Dock = DockStyle.Fill, ScrollBars = ScrollBars.Vertical }, 1, 3);
         root.Controls.Add(new Label { Text = isBit ? "Value (0/1, comma):" : $"Value ({format}):", AutoSize = true, Anchor = AnchorStyles.Left }, 0, 4);
         root.Controls.Add(_txtValue, 1, 4);
 
@@ -115,7 +129,18 @@ public sealed class WriteDialog : Form
 
         try
         {
-            if (_isBit)
+            if (_selection is not null && _offsets is not null)
+            {
+                var values = input.Replace("\r", "").Split(['\n', '\t']);
+                var plan = WritePlanner.Build(_selection, _offsets, values, _safety);
+                if (_isBit) await _session.WriteMultipleCoilsAsync(slave, plan.Address, plan.Coils);
+                else
+                {
+                    await _session.WriteMultipleRegistersAsync(slave, plan.Address, plan.Registers);
+                    readBackOk = await _safety.VerifyReadBackRegistersAsync(_session, slave, plan.Address, plan.Registers);
+                }
+            }
+            else if (_isBit)
             {
                 bool[] vals = input.Split([',', ' ', ';'], StringSplitOptions.RemoveEmptyEntries)
                     .Select(s => s is "1" or "true" or "TRUE" or "ON" or "on").ToArray();

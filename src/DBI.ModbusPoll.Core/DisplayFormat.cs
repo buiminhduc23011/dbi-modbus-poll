@@ -91,6 +91,7 @@ public static class DisplayFormatExtensions
 public sealed class ScalingConfig
 {
     public bool Enabled { get; set; }
+    public bool ShowRaw { get; set; }
     public double RawMin { get; set; } = 0;
     public double RawMax { get; set; } = 1000;
     public double ScaledMin { get; set; } = 0;
@@ -101,6 +102,7 @@ public sealed class ScalingConfig
     public ScalingConfig Clone() => new()
     {
         Enabled = Enabled,
+        ShowRaw = ShowRaw,
         RawMin = RawMin,
         RawMax = RawMax,
         ScaledMin = ScaledMin,

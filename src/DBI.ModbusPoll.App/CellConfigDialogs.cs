@@ -23,7 +23,7 @@ public sealed class ScalingDialog : Form
         MaximizeBox = false;
         MinimizeBox = false;
         StartPosition = FormStartPosition.CenterParent;
-        ClientSize = new Size(360, 270);
+        ClientSize = new Size(390, 320);
 
         var t = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(12), ColumnCount = 2 };
         t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 120));
@@ -39,6 +39,9 @@ public sealed class ScalingDialog : Form
 
         t.Controls.Add(_chkEnabled, 0, 0);
         t.SetColumnSpan(_chkEnabled, 2);
+        var showRaw = new CheckBox { Text = "Show raw alongside scaled value", AutoSize = true, Checked = Result.ShowRaw };
+        t.Controls.Add(showRaw, 0, 7);
+        t.SetColumnSpan(showRaw, 2);
         Add(t, 1, "Raw Min (X1):", _txtRawMin);
         Add(t, 2, "Raw Max (X2):", _txtRawMax);
         Add(t, 3, "Scaled Min (Y1):", _txtScaledMin);
@@ -61,6 +64,7 @@ public sealed class ScalingDialog : Form
                 return;
             }
             Result.Enabled = _chkEnabled.Checked;
+            Result.ShowRaw = showRaw.Checked;
             Result.RawMin = r1;
             Result.RawMax = r2;
             Result.ScaledMin = s1;
@@ -71,7 +75,7 @@ public sealed class ScalingDialog : Form
             Close();
         };
         btns.Controls.AddRange([btnCancel, btnOk]);
-        t.Controls.Add(btns, 0, 7);
+        t.Controls.Add(btns, 0, 8);
         t.SetColumnSpan(btns, 2);
         AcceptButton = btnOk;
         CancelButton = btnCancel;
@@ -106,7 +110,7 @@ public sealed class ConditionalColorsDialog : Form
         MaximizeBox = false;
         MinimizeBox = false;
         StartPosition = FormStartPosition.CenterParent;
-        ClientSize = new Size(440, 210);
+        ClientSize = new Size(590, 260);
 
         var t = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(12), ColumnCount = 4 };
         t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 70));
@@ -129,6 +133,19 @@ public sealed class ConditionalColorsDialog : Form
         _btnBg1.Click += (_, _) => PickColor(_btnBg1, hex => Result.Rule1.BackgroundHex = hex);
         _btnBg2.Click += (_, _) => PickColor(_btnBg2, hex => Result.Rule2.BackgroundHex = hex);
 
+        t.ColumnCount = 5;
+        t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 95));
+        Button ColorButton(string label, string hex, Action<string> setter)
+        {
+            var button = new Button { Text = label, BackColor = ColorTranslator.FromHtml(hex), Dock = DockStyle.Fill };
+            button.Click += (_, _) => PickColor(button, setter);
+            return button;
+        }
+        t.Controls.Add(ColorButton("Text", Result.Rule1.ForegroundHex, v => Result.Rule1.ForegroundHex = v), 4, 1);
+        t.Controls.Add(ColorButton("Text", Result.Rule2.ForegroundHex, v => Result.Rule2.ForegroundHex = v), 4, 2);
+        t.Controls.Add(new Label { Text = "Normal" }, 0, 3);
+        t.Controls.Add(ColorButton("Background", Result.NormalBackgroundHex, v => Result.NormalBackgroundHex = v), 3, 3);
+        t.Controls.Add(ColorButton("Text", Result.NormalForegroundHex, v => Result.NormalForegroundHex = v), 4, 3);
         t.Controls.Add(_chkEnabled, 0, 0);
         t.SetColumnSpan(_chkEnabled, 4);
 
@@ -158,8 +175,8 @@ public sealed class ConditionalColorsDialog : Form
             Close();
         };
         btns.Controls.AddRange([btnCancel, btnOk]);
-        t.Controls.Add(btns, 0, 3);
-        t.SetColumnSpan(btns, 4);
+        t.Controls.Add(btns, 0, 4);
+        t.SetColumnSpan(btns, 5);
 
         AcceptButton = btnOk;
         CancelButton = btnCancel;
@@ -221,7 +238,13 @@ public sealed class ValueNamesDialog : Form
             DialogResult = DialogResult.OK;
             Close();
         };
-        btns.Controls.AddRange([btnCancel, btnOk, btnImport]);
+        var export = new Button { Text = "Export...", Width = 80 };
+        export.Click += (_, _) =>
+        {
+            using var save = new SaveFileDialog { Filter = "Text files|*.txt", DefaultExt = "txt" };
+            if (save.ShowDialog(this) == DialogResult.OK) File.WriteAllText(save.FileName, _txtMap.Text);
+        };
+        btns.Controls.AddRange([btnCancel, btnOk, btnImport, export]);
         root.Controls.Add(btns, 0, 2);
 
         AcceptButton = btnOk;

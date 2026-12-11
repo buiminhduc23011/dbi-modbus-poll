@@ -26,6 +26,11 @@ public sealed class DataWindowForm : Form
     private readonly Action<string, string, double> _onChartSample;
     private readonly Action<string, string> _onLinkChart;
 
+    private readonly Dictionary<(string, float), Font> _fonts = [];
+    private readonly TextBox _search = new() { PlaceholderText = "Find address, name or value", Width = 160 };
+    private readonly ComboBox _quality = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 85 };
+    private readonly TextBox _min = new() { PlaceholderText = "Min", Width = 52 };
+    private readonly TextBox _max = new() { PlaceholderText = "Max", Width = 52 };
     private BlockSnapshot? _pendingSnapshot;
     private BlockSnapshot? _latestSnapshot;
     private readonly System.Windows.Forms.Timer _uiTimer = new() { Interval = 100 }; // 10 Hz coalescing
@@ -60,6 +65,14 @@ public sealed class DataWindowForm : Form
         _grid.KeyDown += OnGridKeyDown;
 
         Controls.Add(_grid);
+        var filters = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true };
+        _quality.Items.Add("All qualities");
+        _quality.Items.AddRange(Enum.GetValues<DataQuality>().Cast<object>().ToArray());
+        _quality.SelectedIndex = 0;
+        filters.Controls.AddRange([_search, _quality, _min, _max]);
+        foreach (var field in new[] { _search, _min, _max }) field.TextChanged += (_, _) => RefreshGridFromSnapshot();
+        _quality.SelectedIndexChanged += (_, _) => RefreshGridFromSnapshot();
+        Controls.Add(filters);
         Controls.Add(_lblError);
         Controls.Add(_lblHeader);
 
@@ -76,7 +89,11 @@ public sealed class DataWindowForm : Form
 
         _uiTimer.Tick += (_, _) => FlushPendingSnapshot();
         _uiTimer.Start();
-        FormClosing += (_, _) => _uiTimer.Stop();
+        FormClosed += (_, _) =>
+        {
+            _uiTimer.Dispose();
+            foreach (var font in _fonts.Values) font.Dispose();
+        };
     }
 
     private static void EnableDoubleBuffering(DataGridView grid)
@@ -93,6 +110,19 @@ public sealed class DataWindowForm : Form
         _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "ColName", HeaderText = "Alias / Name", ReadOnly = false, FillWeight = 35 });
         _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "ColValue", HeaderText = "Value", ReadOnly = true, FillWeight = 30 });
         _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "ColFormat", HeaderText = "Format", ReadOnly = true, FillWeight = 15 });
+    }
+
+    private void ApplyFilter(DataGridViewRow row, string value, double numeric)
+    {
+        string search = _search.Text.Trim();
+        var quality = _latestSnapshot?.Quality ?? DataQuality.Uncertain;
+        bool visible = (_quality.SelectedItem is not DataQuality q || q == quality)
+            && (!double.TryParse(_min.Text, out double low) || numeric >= low)
+            && (!double.TryParse(_max.Text, out double high) || numeric <= high)
+            && (search.Length == 0 || value.Contains(search, StringComparison.OrdinalIgnoreCase)
+                || row.Cells[0].Value?.ToString()?.Contains(search, StringComparison.OrdinalIgnoreCase) == true
+                || row.Cells[1].Value?.ToString()?.Contains(search, StringComparison.OrdinalIgnoreCase) == true);
+        if (row.Visible != visible) row.Visible = visible;
     }
 
     private void SetupContextMenu()
@@ -119,6 +149,18 @@ public sealed class DataWindowForm : Form
         menu.Items.Add("Copy Selection", null, (_, _) => CopySelection());
         menu.Items.Add("Paste Names from Clipboard", null, (_, _) => PasteNames());
 
+        menu.Items.Add("Paste Values...", null, (_, _) => OpenSelection(true));
+        var columns = new ToolStripMenuItem("Columns");
+        foreach (string name in new[] { "Quality", "Timestamp", "Raw hex" })
+        {
+            var column = new DataGridViewTextBoxColumn { Name = name, HeaderText = name, Visible = false, ReadOnly = true };
+            _grid.Columns.Add(column);
+            var toggle = new ToolStripMenuItem(name) { CheckOnClick = true };
+            toggle.CheckedChanged += (_, _) => column.Visible = toggle.Checked;
+            columns.DropDownItems.Add(toggle);
+        }
+        foreach (DataGridViewColumn column in _grid.Columns) column.SortMode = DataGridViewColumnSortMode.NotSortable;
+        menu.Items.Add(columns);
         _grid.ContextMenuStrip = menu;
     }
 
@@ -234,13 +276,13 @@ public sealed class DataWindowForm : Form
         using var dlg = new FontDialog { Font = _grid.DefaultCellStyle.Font ?? Font };
         if (dlg.ShowDialog(this) == DialogResult.OK)
         {
-            _grid.DefaultCellStyle.Font = dlg.Font;
             foreach (int r in GetSelectedRowIndices())
             {
                 var cell = Block.GetOrCreateCell(r);
                 cell.FontFamily = dlg.Font.FontFamily.Name;
                 cell.FontSize = dlg.Font.Size;
             }
+            RefreshGridFromSnapshot();
         }
     }
 
@@ -379,7 +421,25 @@ public sealed class DataWindowForm : Form
             var cell = Block.GetOrCreateCell(i);
             row.Cells[3].Value = isBit ? "Bit" : cell.Format.ToString();
 
-            if (_latestSnapshot is null) continue;
+            Font? font = null;
+            if (cell.FontFamily is { Length: > 0 } family && cell.FontSize is > 0 and < 1000)
+            {
+                var key = (family, cell.FontSize.Value);
+                if (!_fonts.TryGetValue(key, out font)) _fonts[key] = font = new Font(family, key.Value);
+            }
+            if (row.Cells[2].Style.Font != font) row.Cells[2].Style.Font = font;
+            var quality = _latestSnapshot?.Quality ?? DataQuality.Uncertain;
+            row.Cells["Quality"].Value = quality.ToString();
+            row.Cells["Timestamp"].Value = _latestSnapshot?.Timestamp.ToLocalTime().ToString("HH:mm:ss.fff");
+            if (_latestSnapshot is null || quality != DataQuality.Good)
+            {
+                row.Cells[2].Value = "--";
+                row.Cells["Raw hex"].Value = "";
+                row.Cells[2].Style.ForeColor = Color.Gray;
+                row.Cells[2].Style.BackColor = Color.Empty;
+                ApplyFilter(row, "--", double.NaN);
+                continue;
+            }
 
             string display;
             double numeric = 0;
@@ -402,10 +462,14 @@ public sealed class DataWindowForm : Form
                 display = "--";
             }
 
+            if (!isBit && cell.Scaling.Enabled && cell.Scaling.ShowRaw) display += $" [raw {rawWord:X4}]";
             if (Block.AddressInCell)
                 display = $"{row.Cells[0].Value} = {display}";
 
+            row.Cells["Raw hex"].Value = isBit ? rawWord.ToString("X1") : i >= _latestSnapshot.Registers.Length ? "" :
+                string.Join(" ", _latestSnapshot.Registers.AsSpan(i, Math.Min(cell.Format.RegisterWidth(), _latestSnapshot.Registers.Length - i)).ToArray().Select(w => w.ToString("X4")));
             row.Cells[2].Value = display;
+            ApplyFilter(row, display, numeric);
 
             var (fgHex, bgHex) = cell.ConditionalColors.Evaluate(numeric, rawWord);
             try
@@ -432,15 +496,43 @@ public sealed class DataWindowForm : Form
     private void OnGridKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Control && e.KeyCode == Keys.C) { CopySelection(); e.Handled = true; }
-        else if (e.Control && e.KeyCode == Keys.V) { PasteNames(); e.Handled = true; }
+        else if (e.Control && e.KeyCode == Keys.V) { if (_grid.CurrentCell?.ColumnIndex == 1) PasteNames(); else OpenSelection(true); e.SuppressKeyPress = true; }
         else if (e.KeyCode == Keys.Enter && _grid.CurrentCell is { ColumnIndex: not 1 } c)
         {
-            OpenWriteForRow(c.RowIndex, null);
+            OpenWriteForSelected();
             e.Handled = true;
         }
     }
 
-    public void OpenWriteForSelected() => OpenWriteForRow(GetActiveRowIndex(), null);
+    public void OpenWriteForSelected() => OpenSelection(false);
+
+    private void OpenSelection(bool paste)
+    {
+        int[] offsets = GetSelectedRowIndices().Where(i => _grid.Rows[i].Visible).Order().ToArray();
+        if (offsets.Length == 0) return;
+        if (offsets.Length == 1 && !paste) { OpenWriteForRow(offsets[0], null); return; }
+        bool bits = ModbusAddress.IsBitFunction(Block.Function);
+        for (int i = 1; i < offsets.Length; i++)
+        {
+            int width = bits ? 1 : Block.GetOrCreateCell(offsets[i - 1]).Format.RegisterWidth();
+            if (offsets[i] != offsets[i - 1] + width)
+            {
+                MessageBox.Show(this, "Select consecutive values without gaps or overlap.", "Write");
+                return;
+            }
+        }
+        var session = _sessionProvider();
+        if (session?.IsConnected != true) { MessageBox.Show(this, "Connect before writing.", "Write"); return; }
+        string[] current = offsets.Select(i => _grid.Rows[i].Cells[2].Value?.ToString() ?? "--").ToArray();
+        if (Block.AddressInCell)
+            current = current.Select(v => v.Contains(" = ") ? v[(v.IndexOf(" = ", StringComparison.Ordinal) + 3)..] : v).ToArray();
+        string[] inputs = paste ? Clipboard.GetText().TrimEnd('\r', '\n').Replace("\r", "").Split(['\n', '\t']) : current;
+        if (inputs.Length != offsets.Length) { MessageBox.Show(this, "Clipboard must contain one value per selected address.", "Paste"); return; }
+        using var dialog = new WriteDialog(session, _safety, Block.SlaveId, checked((ushort)(Block.StartAddress + offsets[0])),
+            bits, Block.GetOrCreateCell(offsets[0]).Format, string.Join(Environment.NewLine, current),
+            initialTypedChar: string.Join(Environment.NewLine, inputs), selection: Block, offsets: offsets);
+        dialog.ShowDialog(this);
+    }
 
     private void OpenWriteForRow(int rowIndex, string? initialChar)
     {

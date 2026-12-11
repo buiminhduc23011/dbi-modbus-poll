@@ -479,9 +479,9 @@ public partial class Form1 : Form
     {
         var win = ActiveDataWindow;
         if (win is null) return;
-        using var sfd = new SaveFileDialog { Filter = "CSV|*.csv", FileName = $"{win.Block.Name}.csv" };
+        using var sfd = new SaveFileDialog { Filter = "Comma-separated|*.csv|Semicolon-separated|*.csv|Tab-separated|*.tsv", FileName = win.Block.Name };
         if (sfd.ShowDialog(this) == DialogResult.OK)
-            WorkspaceService.ExportCsv(sfd.FileName, win.Block, win.LatestSnapshot);
+            WorkspaceService.ExportCsv(sfd.FileName, win.Block, win.LatestSnapshot, sfd.FilterIndex switch { 2 => ';', 3 => '\t', _ => ',' });
     }
 
     private void ExportActiveMbs()
