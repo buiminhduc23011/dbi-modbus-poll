@@ -18,7 +18,6 @@ Tài liệu nghiên cứu và đặc tả để xây dựng **DBI Modbus Poll** 
 | [`docs/modbus-poll-research.md`](docs/modbus-poll-research.md) | Khảo sát Modbus Poll: kiến trúc, chức năng, điểm mạnh/yếu, so sánh công cụ khác |
 | [`docs/dbi-modbus-poll-spec.md`](docs/dbi-modbus-poll-spec.md) | Đặc tả chức năng chi tiết: phạm vi, kiến trúc, dữ liệu, FR/NFR, UX, nghiệm thu, roadmap |
 | [`docs/dbi-driver-integration.md`](docs/dbi-driver-integration.md) | Phân tích `DBI.Drivers.Modbus`: API hiện có, khoảng trống, đề xuất mở rộng, cách tích hợp |
-| [`docs/IMPLEMENTATION-PROMPT.md`](docs/IMPLEMENTATION-PROMPT.md) | Prompt giao việc cho AI/dev khác: mục tiêu, quyết định đã chốt, Phase 0, quy tắc code, DoD |
 | [`docs/templates/dbi-device-profile.example.json`](docs/templates/dbi-device-profile.example.json) | Profile thiết bị DBI mẫu (tính năng bổ sung, không bắt buộc cho parity) |
 | [`docs/templates/register-map.example.csv`](docs/templates/register-map.example.csv) | Register map CSV mẫu |
 
