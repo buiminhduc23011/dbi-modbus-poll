@@ -1,0 +1,87 @@
+{
+  "schemaVersion": 1,
+  "profileId": "dbi.example.transducer",
+  "version": "1.0.0",
+  "name": "DBI Example Transducer",
+  "vendor": "DBI",
+  "description": "Profile mau cho thiet bi DBI. Thay register map bang tai lieu thuc te cua tung dong san pham.",
+  "match": {
+    "deviceIdCode": "DBI-EXAMPLE",
+    "vendorName": "DBI",
+    "productCode": "EXAMPLE-01"
+  },
+  "defaults": {
+    "wordOrder": "CDAB",
+    "byteOrder": "big",
+    "scanRateMs": 1000
+  },
+  "registers": [
+    {
+      "key": "temperature",
+      "name": "Nhiệt độ",
+      "function": 3,
+      "address": 0,
+      "type": "float32",
+      "unit": "°C",
+      "access": "R",
+      "precision": 2,
+      "min": -40,
+      "max": 125,
+      "description": "Nhiệt độ đo được từ cảm biến."
+    },
+    {
+      "key": "setpoint",
+      "name": "Setpoint",
+      "function": 3,
+      "address": 2,
+      "type": "float32",
+      "unit": "°C",
+      "access": "RW",
+      "precision": 2,
+      "min": -40,
+      "max": 125,
+      "description": "Ngưỡng nhiệt độ cài đặt."
+    },
+    {
+      "key": "status",
+      "name": "Trạng thái",
+      "function": 3,
+      "address": 4,
+      "type": "uint16",
+      "access": "R",
+      "enum": {
+        "0": "Idle",
+        "1": "Running",
+        "2": "Fault"
+      },
+      "description": "Trạng thái vận hành."
+    },
+    {
+      "key": "alarm_bits",
+      "name": "Bit cảnh báo",
+      "function": 3,
+      "address": 5,
+      "type": "bitset",
+      "access": "R",
+      "bits": {
+        "0": "Quá nhiệt",
+        "1": "Lỗi cảm biến",
+        "2": "Mất kết nối cảm biến",
+        "3": "Cảnh báo pin yếu"
+      },
+      "description": "Bitmap cảnh báo."
+    },
+    {
+      "key": "device_address",
+      "name": "Địa chỉ Modbus",
+      "function": 3,
+      "address": 100,
+      "type": "uint16",
+      "access": "RW",
+      "min": 1,
+      "max": 247,
+      "critical": true,
+      "description": "Địa chỉ slave của thiết bị. Thay đổi có thể làm mất kết nối."
+    }
+  ]
+}
