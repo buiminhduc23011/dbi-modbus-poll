@@ -7,7 +7,7 @@ public partial class Form1 : Form
     private readonly PollScheduler _scheduler = new();
     private readonly WriteSafetyService _safety = new();
     private readonly Dictionary<string, DataWindowForm> _windows = new();
-    private readonly List<ConnectionProfile> _recentConnections = [];
+    private List<ConnectionProfile> _recentConnections = [];
 
     private ConnectionProfile _activeProfile = new();
     private readonly List<ConnectionProfile> _profiles = [];
@@ -42,12 +42,7 @@ public partial class Form1 : Form
     {
         InitializeComponent();
         _profiles.Add(_activeProfile);
-        try
-        {
-            if (File.Exists(RecentPath)) _recentConnections.AddRange(
-                System.Text.Json.JsonSerializer.Deserialize<List<ConnectionProfile>>(File.ReadAllText(RecentPath), WorkspaceService.JsonOptions) ?? []);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { }
+        LoadRecentConnections();
         _connections.Traffic += (sender, record) =>
         {
             if (_trafficForm is { IsDisposed: false } monitor && sender is ModbusSession session)
@@ -288,20 +283,24 @@ public partial class Form1 : Form
         await ConnectProfileAsync(dlg.ResultProfile);
     }
 
+    private void LoadRecentConnections()
+    {
+        _recentConnections.Clear();
+        try
+        {
+            if (!File.Exists(RecentPath)) return;
+            var stored = System.Text.Json.JsonSerializer.Deserialize<List<ConnectionProfile>>(File.ReadAllText(RecentPath), WorkspaceService.JsonOptions) ?? [];
+            if (stored.Count > 0) _recentConnections = RecentConnectionList.Merge(stored.Skip(1), stored[0]);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { }
+    }
+
     private async Task ConnectProfileAsync(ConnectionProfile profile)
     {
         _activeProfile = profile;
         _profiles.RemoveAll(p => p.Id == _activeProfile.Id);
         _profiles.Add(_activeProfile);
-        try
-        {
-            if (File.Exists(RecentPath)) _recentConnections.AddRange(
-                System.Text.Json.JsonSerializer.Deserialize<List<ConnectionProfile>>(File.ReadAllText(RecentPath), WorkspaceService.JsonOptions) ?? []);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { }
-        _recentConnections.RemoveAll(p => p.Id == _activeProfile.Id);
-        _recentConnections.Insert(0, _activeProfile.Clone());
-        if (_recentConnections.Count > 10) _recentConnections.RemoveRange(10, _recentConnections.Count - 10);
+        _recentConnections = RecentConnectionList.Merge(_recentConnections, _activeProfile.Clone());
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(RecentPath)!);
