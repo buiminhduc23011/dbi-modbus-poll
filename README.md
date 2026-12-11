@@ -10,17 +10,6 @@ Tài liệu nghiên cứu và đặc tả để xây dựng **DBI Modbus Poll** 
 - Có ghi trên thiết bị production với cơ chế an toàn tùy chọn.
 - Có **DBI Modbus Slave** companion app dùng chung protocol core.
 
-## Nội dung
-
-| Tài liệu | Mô tả |
-|---|---|
-| [`docs/modbus-poll-parity-matrix.md`](docs/modbus-poll-parity-matrix.md) | **Ma trận parity 1:1**: toàn bộ tính năng Modbus Poll, hành vi yêu cầu, ưu tiên, ghi chú driver |
-| [`docs/modbus-poll-research.md`](docs/modbus-poll-research.md) | Khảo sát Modbus Poll: kiến trúc, chức năng, điểm mạnh/yếu, so sánh công cụ khác |
-| [`docs/dbi-modbus-poll-spec.md`](docs/dbi-modbus-poll-spec.md) | Đặc tả chức năng chi tiết: phạm vi, kiến trúc, dữ liệu, FR/NFR, UX, nghiệm thu, roadmap |
-| [`docs/dbi-driver-integration.md`](docs/dbi-driver-integration.md) | Phân tích `DBI.Drivers.Modbus`: API hiện có, khoảng trống, đề xuất mở rộng, cách tích hợp |
-| [`docs/templates/dbi-device-profile.example.json`](docs/templates/dbi-device-profile.example.json) | Profile thiết bị DBI mẫu (tính năng bổ sung, không bắt buộc cho parity) |
-| [`docs/templates/register-map.example.csv`](docs/templates/register-map.example.csv) | Register map CSV mẫu |
-
 ## Quyết định đã chốt
 
 1. **Làm y chang Modbus Poll** — không cắt bớt tính năng; mọi mục P0 trong parity matrix phải có.

@@ -1,6 +1,0 @@
-key,name,function,address,type,unit,access,precision,min,max,enum,group,description
-temperature,Nhiệt độ,3,0,float32,°C,R,2,-40,125,,Đo lường,Nhiệt độ đo được từ cảm biến
-setpoint,Setpoint,3,2,float32,°C,RW,2,-40,125,,Cài đặt,Ngưỡng nhiệt độ cài đặt
-status,Trạng thái,3,4,uint16,,R,0,,,0=Idle;1=Running;2=Fault,Đo lường,Trạng thái vận hành
-alarm_bits,Bit cảnh báo,3,5,bitset,,R,0,,,,Đo lường,Bitmap cảnh báo
-device_address,Địa chỉ Modbus,3,100,uint16,,RW,0,1,247,,Cấu hình,Địa chỉ slave của thiết bị
