@@ -18,7 +18,7 @@ public sealed class LogSetupDialog : Form
 
     public TextLogConfig ResultConfig { get; } = new();
 
-    public LogSetupDialog(bool excelMode = false)
+    public LogSetupDialog(bool excelMode = false, TextLogConfig? saved = null)
     {
         Text = excelMode ? "Excel Logging Setup (Alt+X)" : "Text Logging Setup (Alt+L)";
         FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -84,6 +84,21 @@ public sealed class LogSetupDialog : Form
 
         var btns = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, AutoSize = true };
         var btnCancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Width = 80 };
+        if (saved is not null)
+        {
+            if (!string.IsNullOrWhiteSpace(saved.FilePath)) _txtPath.Text = saved.FilePath;
+            _numInterval.Value = Math.Clamp(saved.IntervalSeconds, 0, 86400);
+            _cmbDelimiter.SelectedItem = saved.Delimiter;
+            _chkOnChange.Checked = saved.LogOnChangeOnly;
+            _chkErrors.Checked = saved.LogErrors;
+            _chkDate.Checked = saved.IncludeDate;
+            _chkMs.Checked = saved.IncludeMilliseconds;
+            _chkHeader.Checked = saved.IncludeHeader;
+            _chkAppend.Checked = saved.AppendToFile;
+            _chkFlush.Checked = saved.AutoFlush;
+            _chkMidnight.Checked = saved.NewFileAtMidnight;
+            ResultConfig.IncludeAddress = saved.IncludeAddress;
+        }
         var btnOk = new Button { Text = "Start Log", Width = 85 };
         btnOk.Click += (_, _) =>
         {

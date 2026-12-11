@@ -1,3 +1,5 @@
+using DBI.ModbusPoll.Core;
+using System.ComponentModel;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Globalization;
@@ -7,12 +9,14 @@ namespace DBI.ModbusPoll.App;
 
 public sealed class ChartSeries
 {
+    [Browsable(false)]
     public string Key { get; init; } = string.Empty;
     public string Title { get; set; } = string.Empty;
     public Color Color { get; set; } = Color.RoyalBlue;
     public bool RightAxis { get; set; }
     public double Offset { get; set; }
     public bool Visible { get; set; } = true;
+    [Browsable(false)]
     public List<(DateTime Timestamp, double Value)> Points { get; } = [];
 }
 
@@ -36,7 +40,7 @@ public sealed class ChartForm : Form
     private Point? _dragStart;
     private bool _isRightDrag;
 
-    public ChartForm()
+    public ChartForm(ChartConfig? config = null)
     {
         Text = "Real-Time Chart (Alt+R) — Max 12 Series";
         Size = new Size(920, 520);
@@ -74,7 +78,11 @@ public sealed class ChartForm : Form
         btnExportPng.Click += (_, _) => ExportPng();
         _chkWhiteBg.CheckedChanged += (_, _) => _canvas.Invalidate();
 
-        top.Controls.AddRange([btnStop, btnContinue, btnRestart, _chkAutoPan, _chkWhiteBg, btnResetZoom, btnExportCsv, btnExportPng]);
+        var settings = new Button { Text = "Series settings...", AutoSize = true };
+        settings.Click += (_, _) => EditSeries();
+        _legend.DoubleClick += (_, _) => EditSeries();
+        top.AutoSize = true;
+        top.Controls.AddRange([settings, btnStop, btnContinue, btnRestart, _chkAutoPan, _chkWhiteBg, btnResetZoom, btnExportCsv, btnExportPng]);
 
         _legend.Columns.Add("Series", 110);
         _legend.Columns.Add("Stats (Min/Avg/Max)", 115);
@@ -86,6 +94,51 @@ public sealed class ChartForm : Form
         Controls.Add(_canvas);
         Controls.Add(_legend);
         Controls.Add(top);
+        if (config is null) return;
+        _chkWhiteBg.Checked = config.WhiteBackground;
+        _chkAutoPan.Checked = config.AutoPan;
+        _windowSeconds = Math.Clamp(config.WindowSeconds, 5, 3600);
+        foreach (var saved in config.Series.Take(12))
+        {
+            if (_series.Any(s => s.Key == saved.Key)) continue;
+            LinkSeries(saved.Key, saved.Title, saved.RightAxis);
+            var series = _series[^1];
+            series.Color = Color.FromArgb(saved.ColorArgb);
+            series.Offset = saved.Offset;
+            series.Visible = saved.Visible;
+            RefreshLegend(_legend.Items[_legend.Items.Count - 1], series);
+        }
+    }
+
+    public ChartConfig CaptureSettings(bool open) => new()
+    {
+        Open = open, WhiteBackground = _chkWhiteBg.Checked, AutoPan = _chkAutoPan.Checked,
+        WindowSeconds = _windowSeconds,
+        Series = _series.Select(s => new ChartSeriesConfig(s.Key, s.Title, s.Color.ToArgb(), s.RightAxis, s.Offset, s.Visible)).ToList()
+    };
+
+    private void EditSeries()
+    {
+        if (_legend.SelectedItems.Count == 0)
+        {
+            MessageBox.Show(this, "Select a series in the legend first.", "Series settings");
+            return;
+        }
+        var item = _legend.SelectedItems[0];
+        var series = (ChartSeries)item.Tag!;
+        using var dialog = new Form { Text = "Chart series settings", Size = new Size(400, 300), StartPosition = FormStartPosition.CenterParent };
+        var properties = new PropertyGrid { Dock = DockStyle.Fill, SelectedObject = series, ToolbarVisible = false };
+        properties.PropertyValueChanged += (_, _) => RefreshLegend(item, series);
+        dialog.Controls.Add(properties);
+        dialog.ShowDialog(this);
+    }
+
+    private void RefreshLegend(ListViewItem item, ChartSeries series)
+    {
+        item.Text = series.Title;
+        item.ForeColor = series.Color;
+        item.Checked = series.Visible;
+        _canvas.Invalidate();
     }
 
     public bool LinkSeries(string key, string title, bool rightAxis = false)

@@ -19,6 +19,8 @@ public partial class Form1 : Form
     private ExcelLogService? _excelLogger;
     private TrafficMonitorForm? _trafficForm;
     private ChartForm? _chartForm;
+    private ChartConfig? _chartConfig;
+    private LogSettings _logs = new();
     private TestCenterForm? _testCenterForm;
 
     private readonly ToolStripStatusLabel _lblConnState = new("Disconnected") { BorderSides = ToolStripStatusLabelBorderSides.Right };
@@ -221,7 +223,7 @@ public partial class Form1 : Form
             (key, title) =>
             {
                 ShowChart();
-                _chartForm?.LinkSeries(key, title);
+                if (_chartForm?.LinkSeries(key, title) == false) MessageBox.Show(this, "The chart already has 12 series.", "Chart");
             },
             (key, _, val) => _chartForm?.AddSample(key, DateTime.Now, val))
         {
@@ -305,7 +307,11 @@ public partial class Form1 : Form
     private void ShowChart()
     {
         if (_chartForm is null || _chartForm.IsDisposed)
-            _chartForm = new ChartForm { MdiParent = this };
+            {
+            var chart = new ChartForm(_chartConfig) { MdiParent = this };
+            _chartForm = chart;
+            chart.FormClosed += (_, _) => { _chartConfig = chart.CaptureSettings(false); _chartForm = null; };
+        }
         _chartForm.Show();
         _chartForm.BringToFront();
     }
@@ -332,19 +338,21 @@ public partial class Form1 : Form
 
     private void StartTextLogging()
     {
-        using var dlg = new LogSetupDialog(excelMode: false);
+        using var dlg = new LogSetupDialog(excelMode: false, _logs.Text);
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
         _textLogger?.Dispose();
         _textLogger = new TextLogService(dlg.ResultConfig);
+        _logs.Text = dlg.ResultConfig;
         _lblLogState.Text = $"Text Log: {Path.GetFileName(_textLogger.CurrentFilePath)}";
     }
 
     private void StartExcelLogging()
     {
-        using var dlg = new LogSetupDialog(excelMode: true);
+        using var dlg = new LogSetupDialog(excelMode: true, new TextLogConfig { FilePath = _logs.ExcelPath ?? "" });
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
         _excelLogger?.Dispose();
         _excelLogger = new ExcelLogService(dlg.ResultConfig.FilePath);
+        _logs.ExcelPath = dlg.ResultConfig.FilePath;
         _lblLogState.Text = $"Excel Log: {Path.GetFileName(_excelLogger.FilePath)}";
     }
 
@@ -398,6 +406,7 @@ public partial class Form1 : Form
     private async Task LoadWorkspaceFromPath(string path)
     {
         var ws = WorkspaceService.LoadWorkspace(path);
+        StopAllLogging();
         foreach (var child in MdiChildren) child.Close();
         foreach (var profile in _profiles.ToArray()) await _connections.DisconnectAsync(profile.Id);
         _profiles.Clear();
@@ -407,6 +416,9 @@ public partial class Form1 : Form
         if (_profiles.Count == 1)
             foreach (var block in ws.Blocks) block.ConnectionId = _activeProfile.Id;
         foreach (var block in ws.Blocks) OpenNewDataWindow(block);
+        _chartConfig = ws.Chart;
+        _logs = ws.Logs ?? new();
+        if (_chartConfig?.Open == true) ShowChart();
         _workspacePath = path;
     }
 
@@ -434,6 +446,8 @@ public partial class Form1 : Form
         return new WorkspaceDocument
         {
             Connections = [.. _profiles],
+            Chart = _chartForm?.CaptureSettings(true) ?? _chartConfig,
+            Logs = _logs,
             Blocks = blocks
         };
     }

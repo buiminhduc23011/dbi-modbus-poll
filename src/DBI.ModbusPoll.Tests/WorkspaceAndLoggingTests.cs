@@ -7,6 +7,30 @@ namespace DBI.ModbusPoll.Tests;
 public sealed class WorkspaceAndLoggingTests
 {
     [Fact]
+    public void WorkspaceRestoresChartAndLogPreferences()
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            var series = new ChartSeriesConfig("block:7", "Flow", -12345, true, -17, false);
+            var doc = new WorkspaceDocument
+            {
+                Chart = new ChartConfig { Open = true, WhiteBackground = false, Series = [series] },
+                Logs = new LogSettings { ExcelPath = "data.xlsx", Text = new TextLogConfig
+                    { FilePath = "data.csv", Delimiter = LogDelimiter.Tab, LogOnChangeOnly = true, IntervalSeconds = 2 } }
+            };
+            WorkspaceService.SaveWorkspace(path, doc);
+            var restored = WorkspaceService.LoadWorkspace(path);
+            Assert.Equal(series, Assert.Single(restored.Chart!.Series));
+            Assert.False(restored.Chart.WhiteBackground);
+            Assert.Equal("data.xlsx", restored.Logs.ExcelPath);
+            Assert.True(restored.Logs.Text!.LogOnChangeOnly);
+            Assert.Equal(LogDelimiter.Tab, restored.Logs.Text.Delimiter);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
     public void Workspace_Window_Csv_And_Mbs_RoundTrip()
     {
         string dir = Path.Combine(Path.GetTempPath(), $"dbi-mp-test-{Guid.NewGuid():N}");

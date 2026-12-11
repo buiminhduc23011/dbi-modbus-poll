@@ -5,6 +5,23 @@ using System.Text.Json.Serialization;
 
 namespace DBI.ModbusPoll.Core;
 
+public sealed record ChartSeriesConfig(string Key, string Title, int ColorArgb, bool RightAxis, double Offset, bool Visible);
+
+public sealed class ChartConfig
+{
+    public bool Open { get; set; }
+    public bool WhiteBackground { get; set; } = true;
+    public bool AutoPan { get; set; } = true;
+    public double WindowSeconds { get; set; } = 60;
+    public List<ChartSeriesConfig> Series { get; set; } = [];
+}
+
+public sealed class LogSettings
+{
+    public TextLogConfig? Text { get; set; }
+    public string? ExcelPath { get; set; }
+}
+
 public sealed class WorkspaceDocument
 {
     public int SchemaVersion { get; set; } = 1;
@@ -14,6 +31,8 @@ public sealed class WorkspaceDocument
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
     public List<ConnectionProfile> Connections { get; set; } = [];
     public List<PollBlock> Blocks { get; set; } = [];
+    public ChartConfig? Chart { get; set; }
+    public LogSettings Logs { get; set; } = new();
     public string Language { get; set; } = "vi";
 }
 
