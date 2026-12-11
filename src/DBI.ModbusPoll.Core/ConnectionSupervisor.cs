@@ -36,7 +36,10 @@ public sealed class ConnectionSupervisor : IAsyncDisposable
         }
 
         if (AutoReconnect)
-            _loopTask = Task.Run(() => MonitorLoopAsync(_cts.Token), _cts.Token);
+        {
+            var token = _cts.Token;
+            _loopTask = Task.Run(() => MonitorLoopAsync(token), token);
+        }
     }
 
     private async Task MonitorLoopAsync(CancellationToken ct)

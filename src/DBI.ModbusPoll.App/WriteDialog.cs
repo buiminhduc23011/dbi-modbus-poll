@@ -150,7 +150,7 @@ public sealed class WriteDialog : Form
                 else
                     await _session.WriteMultipleRegistersAsync(slave, addr, regs);
 
-                readBackOk = await _safety.VerifyReadBackRegistersAsync(_session, slave, addr, regs);
+                if (slave != 0) readBackOk = await _safety.VerifyReadBackRegistersAsync(_session, slave, addr, regs);
             }
 
             _safety.RecordAudit(new WriteAuditEvent(
@@ -158,7 +158,7 @@ public sealed class WriteDialog : Form
                 slave, fn, addr, _oldValueText, input, true, readBackOk, null));
 
             _lblStatus.ForeColor = Color.DarkGreen;
-            _lblStatus.Text = readBackOk == false ? "Response OK (Read-back mismatch!)" : "Response OK";
+            _lblStatus.Text = slave == 0 ? "Broadcast sent (unconfirmed)" : readBackOk == false ? "Response OK (Read-back mismatch!)" : "Response OK";
             if (_chkCloseOnOk.Checked)
             {
                 DialogResult = DialogResult.OK;

@@ -347,7 +347,7 @@ public sealed class DataWindowForm : Form
             ModbusFunction.ReadInputRegisters => "04 Input",
             _ => Block.Function.ToString()
         };
-        Text = $"{Block.Name} [ID={Block.SlaveId}, {fnShort}, {Block.StartAddress}..{Block.StartAddress + Block.Quantity - 1}]";
+        Text = $"{Block.Name} [{Block.ConnectionId}] [ID={Block.SlaveId}, {fnShort}, {Block.StartAddress}..{Block.StartAddress + Block.Quantity - 1}]";
 
         long tx = _latestSnapshot?.TxCount ?? 0;
         long err = _latestSnapshot?.ErrorCount ?? 0;

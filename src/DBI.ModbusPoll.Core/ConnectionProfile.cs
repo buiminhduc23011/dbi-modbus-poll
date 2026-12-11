@@ -42,6 +42,7 @@ public sealed class ConnectionProfile
     // TLS (Modbus/TCP Security)
     public string? TlsTargetHost { get; set; }
     public string? ClientCertificatePath { get; set; }
+    [JsonIgnore]
     public string? ClientCertificatePassword { get; set; }
     public bool AllowInsecureTls { get; set; }
 
@@ -74,6 +75,10 @@ public sealed class ConnectionProfile
         ResponseTimeoutMs = Math.Max(50, ResponseTimeoutMs),
         InterFrameDelayMs = Math.Max(0, InterFrameDelayMs),
         RtsEnable = RtsToggle,
+        KeepAlive = KeepAlive,
+        RemoveEcho = RemoveEcho,
+        RtsPreDelayMs = RtsPreDelayMs,
+        RtsPostDelayMs = RtsPostDelayMs,
         DtrEnable = DtrEnable,
         Handshake = Handshake
     };

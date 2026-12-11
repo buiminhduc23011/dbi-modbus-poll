@@ -344,28 +344,44 @@ public sealed class UnifiedMasterTransportSession : PduTransportSessionBase
         => ExecuteWithTraffic(unitId, 0x04, () => _master.ReadInputRegisters(unitId, address, quantity));
 
     public override void WriteSingleCoil(byte unitId, ushort address, bool value)
-        => ExecuteWithTraffic(unitId, 0x05, () => { _master.WriteSingleCoil(unitId, address, value); return true; });
+    {
+        if (unitId == 0) base.WriteSingleCoil(unitId, address, value);
+        else ExecuteWithTraffic(unitId, 0x05, () => { _master.WriteSingleCoil(unitId, address, value); return true; });
+    }
 
     public override void WriteSingleRegister(byte unitId, ushort address, ushort value)
-        => ExecuteWithTraffic(unitId, 0x06, () => { _master.WriteSingleRegister(unitId, address, value); return true; });
+    {
+        if (unitId == 0) base.WriteSingleRegister(unitId, address, value);
+        else ExecuteWithTraffic(unitId, 0x06, () => { _master.WriteSingleRegister(unitId, address, value); return true; });
+    }
 
     public override void WriteMultipleCoils(byte unitId, ushort address, bool[] values)
-        => ExecuteWithTraffic(unitId, 0x0F, () => { _master.WriteMultipleCoils(unitId, address, values); return true; });
+    {
+        if (unitId == 0) base.WriteMultipleCoils(unitId, address, values);
+        else ExecuteWithTraffic(unitId, 0x0F, () => { _master.WriteMultipleCoils(unitId, address, values); return true; });
+    }
 
     public override void WriteMultipleRegisters(byte unitId, ushort address, ushort[] values)
-        => ExecuteWithTraffic(unitId, 0x10, () => { _master.WriteMultipleRegisters(unitId, address, values); return true; });
+    {
+        if (unitId == 0) base.WriteMultipleRegisters(unitId, address, values);
+        else ExecuteWithTraffic(unitId, 0x10, () => { _master.WriteMultipleRegisters(unitId, address, values); return true; });
+    }
 
     public override byte[] TransactPdu(byte unitId, byte[] pdu, bool expectResponse = true)
     {
         if (_master is ModbusTCPMaster tcp)
-            return tcp.TransactPdu(unitId, pdu);
+            return tcp.TransactPdu(unitId, pdu, expectResponse);
+        if (_master is ModbusRTUMaster rtu) return rtu.TransactPdu(unitId, pdu, expectResponse);
+        if (_master is ModbusASCIIMaster ascii) return ascii.TransactPdu(unitId, pdu, expectResponse);
         throw new NotSupportedException($"Raw PDU transaction is not supported directly on {_master.GetType().Name}.");
     }
 
     public override byte[] TransactRaw(byte[] adu, bool expectResponse = true)
     {
         if (_master is ModbusTCPMaster tcp)
-            return tcp.TransactAdu(adu);
+            return tcp.TransactAdu(adu, expectResponse);
+        if (_master is ModbusRTUMaster rtu) return rtu.TransactAdu(adu, expectResponse);
+        if (_master is ModbusASCIIMaster ascii) return ascii.TransactAdu(adu, expectResponse);
         throw new NotSupportedException($"Raw ADU transaction is not supported directly on {_master.GetType().Name}.");
     }
 
@@ -376,12 +392,12 @@ public sealed class UnifiedMasterTransportSession : PduTransportSessionBase
             return action();
 
         var sw = Stopwatch.StartNew();
-        EmitTraffic(true, [unitId, fc], _transportName, TimeSpan.Zero, $"Unit {unitId} FC{fc:D2}");
+        EmitTraffic(true, [unitId, fc], _transportName, TimeSpan.Zero, $"Synthetic summary: Unit {unitId} FC{fc:D2}");
         try
         {
             T res = action();
             sw.Stop();
-            EmitTraffic(false, [unitId, fc], _transportName, sw.Elapsed, $"OK ({sw.ElapsedMilliseconds} ms)");
+            EmitTraffic(false, [unitId, fc], _transportName, sw.Elapsed, $"Synthetic summary: OK ({sw.ElapsedMilliseconds} ms)");
             return res;
         }
         catch (Exception ex)
@@ -531,6 +547,7 @@ public sealed class ModbusStreamTransportSession : PduTransportSessionBase
     {
         Disconnect();
         var client = new TcpClient();
+        client.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, _profile.KeepAlive);
         var connectTask = client.ConnectAsync(_profile.Host, _profile.Port);
         if (!connectTask.Wait(Math.Max(100, _profile.ConnectTimeoutMs)))
         {

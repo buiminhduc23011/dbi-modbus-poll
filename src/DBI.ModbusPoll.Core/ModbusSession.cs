@@ -104,16 +104,16 @@ public sealed class ModbusSession : IAsyncDisposable
         => ExecuteReadAsync(() => _transport.ReadInputRegisters(unit, checked((ushort)address), count), once);
 
     public Task WriteSingleCoilAsync(byte unit, uint address, bool value)
-        => ExecuteWriteAsync(() => _transport.WriteSingleCoil(unit, checked((ushort)address), value));
+        => ExecuteWriteAsync(() => _transport.WriteSingleCoil(unit, checked((ushort)address), value), unit != 0);
 
     public Task WriteSingleRegisterAsync(byte unit, uint address, ushort value)
-        => ExecuteWriteAsync(() => _transport.WriteSingleRegister(unit, checked((ushort)address), value));
+        => ExecuteWriteAsync(() => _transport.WriteSingleRegister(unit, checked((ushort)address), value), unit != 0);
 
     public Task WriteMultipleCoilsAsync(byte unit, uint address, bool[] values)
-        => ExecuteWriteAsync(() => _transport.WriteMultipleCoils(unit, checked((ushort)address), values));
+        => ExecuteWriteAsync(() => _transport.WriteMultipleCoils(unit, checked((ushort)address), values), unit != 0);
 
     public Task WriteMultipleRegistersAsync(byte unit, uint address, ushort[] values)
-        => ExecuteWriteAsync(() => _transport.WriteMultipleRegisters(unit, checked((ushort)address), values));
+        => ExecuteWriteAsync(() => _transport.WriteMultipleRegisters(unit, checked((ushort)address), values), unit != 0);
 
     // Extended Modbus Functions (FC08, FC11, FC17, FC22, FC23, FC43/14)
 
@@ -192,10 +192,10 @@ public sealed class ModbusSession : IAsyncDisposable
         }, once: true);
 
     public Task<byte[]> TransactPduAsync(byte unit, byte[] pdu, bool expectResponse = true)
-        => ExecuteWriteWithResultAsync(() => _transport.TransactPdu(unit, pdu, expectResponse));
+        => ExecuteWriteWithResultAsync(() => _transport.TransactPdu(unit, pdu, expectResponse), expectResponse);
 
     public Task<byte[]> TransactRawAsync(byte[] adu, bool expectResponse = true)
-        => ExecuteWriteWithResultAsync(() => _transport.TransactRaw(adu, expectResponse));
+        => ExecuteWriteWithResultAsync(() => _transport.TransactRaw(adu, expectResponse), expectResponse);
 
     private Task<T> ExecuteReadAsync<T>(Func<T> op, bool once)
     {
@@ -240,9 +240,9 @@ public sealed class ModbusSession : IAsyncDisposable
         }, interactive: once);
     }
 
-    private Task ExecuteWriteAsync(Action op) => ExecuteWriteWithResultAsync(() => { op(); return true; });
+    private Task ExecuteWriteAsync(Action op, bool expectResponse = true) => ExecuteWriteWithResultAsync(() => { op(); return true; }, expectResponse);
 
-    private Task<T> ExecuteWriteWithResultAsync<T>(Func<T> op)
+    private Task<T> ExecuteWriteWithResultAsync<T>(Func<T> op, bool expectResponse = true)
     {
         // Never auto-retry writes
         return _worker.EnqueueAsync(() =>
@@ -253,7 +253,7 @@ public sealed class ModbusSession : IAsyncDisposable
             {
                 T result = op();
                 sw.Stop();
-                Diagnostics.RxCount++;
+                if (expectResponse) Diagnostics.RxCount++;
                 Diagnostics.LastLatencyMs = sw.Elapsed.TotalMilliseconds;
                 Diagnostics.LastError = null;
                 return result;

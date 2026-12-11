@@ -83,8 +83,9 @@ public sealed class TestCenterForm : Form
                 byte unit = raw[0];
                 byte[] pdu = raw[1..];
                 AppendLine($"Tx PDU (Unit {unit}): {ModbusCrcAndLrc.FormatHexBytes(pdu)}");
-                byte[] resp = await session.TransactPduAsync(unit, pdu);
-                AppendLine($"Rx PDU: {ModbusCrcAndLrc.FormatHexBytes(resp)}");
+                byte[] resp = await session.TransactPduAsync(unit, pdu, expectResponse: unit != 0);
+                if (unit == 0) AppendLine("Broadcast sent (unconfirmed)");
+                else AppendLine($"Rx PDU: {ModbusCrcAndLrc.FormatHexBytes(resp)}");
             }
             else
             {

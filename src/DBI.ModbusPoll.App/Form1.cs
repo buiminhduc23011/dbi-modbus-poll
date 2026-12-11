@@ -10,8 +10,11 @@ public partial class Form1 : Form
     private readonly List<ConnectionProfile> _recentConnections = [];
 
     private ConnectionProfile _activeProfile = new();
-    private ModbusSession? _session;
-    private ConnectionSupervisor? _supervisor;
+    private readonly List<ConnectionProfile> _profiles = [];
+    private readonly ConnectionManager _connections = new();
+    private ModbusSession? SelectedSession => _connections.GetSession(_activeProfile.Id);
+    private bool _closing;
+    private bool _shutdownComplete;
     private TextLogService? _textLogger;
     private ExcelLogService? _excelLogger;
     private TrafficMonitorForm? _trafficForm;
@@ -34,6 +37,8 @@ public partial class Form1 : Form
     public Form1()
     {
         InitializeComponent();
+        _profiles.Add(_activeProfile);
+        _connections.Traffic += (_, record) => _trafficForm?.AppendRecord(record);
         Text = "DBI Modbus Poll";
         IsMdiContainer = true;
         WindowState = FormWindowState.Maximized;
@@ -45,24 +50,32 @@ public partial class Form1 : Form
         _autosaveTimer.Tick += (_, _) => TryAutosave();
         _autosaveTimer.Start();
 
-        Load += (_, _) =>
+        Load += async (_, _) =>
         {
             if (File.Exists(AutosavePath) &&
                 MessageBox.Show(this, "An autosaved workspace draft was found. Recover it?", "Crash Recovery", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
             {
-                try { LoadWorkspaceFromPath(AutosavePath); return; } catch { }
+                try { await LoadWorkspaceFromPath(AutosavePath); return; } catch { }
             }
             OpenNewDataWindow();
         };
 
-        FormClosing += async (_, _) =>
+        FormClosing += async (_, e) =>
         {
+            if (_shutdownComplete) return;
+            e.Cancel = true;
+            if (_closing) return;
+            _closing = true;
+            Enabled = false;
+            await Task.Yield();
             _statusTimer.Stop();
             _autosaveTimer.Stop();
             StopAllLogging();
             await _scheduler.DisposeAsync();
-            await DisconnectAsync();
+            await _connections.DisposeAsync();
             try { if (File.Exists(AutosavePath)) File.Delete(AutosavePath); } catch { }
+            _shutdownComplete = true;
+            Close();
         };
     }
 
@@ -77,7 +90,7 @@ public partial class Form1 : Form
         mFile.DropDownItems.Add(new ToolStripMenuItem("&Save Window...", null, (_, _) => SaveActiveWindowFile(false)) { ShortcutKeys = Keys.Control | Keys.S });
         mFile.DropDownItems.Add(new ToolStripMenuItem("Save Window &As...", null, (_, _) => SaveActiveWindowFile(true)));
         mFile.DropDownItems.Add(new ToolStripSeparator());
-        mFile.DropDownItems.Add(new ToolStripMenuItem("Open &Workspace (.dbipoll)...", null, (_, _) => OpenWorkspaceFile()));
+        mFile.DropDownItems.Add(new ToolStripMenuItem("Open &Workspace (.dbipoll)...", null, async (_, _) => await OpenWorkspaceFile()));
         mFile.DropDownItems.Add(new ToolStripMenuItem("Save Wor&kspace...", null, (_, _) => SaveWorkspaceFile(false)));
         mFile.DropDownItems.Add(new ToolStripMenuItem("Save Workspace As...", null, (_, _) => SaveWorkspaceFile(true)));
         mFile.DropDownItems.Add(new ToolStripSeparator());
@@ -94,6 +107,18 @@ public partial class Form1 : Form
         var mConn = new ToolStripMenuItem("&Connection");
         mConn.DropDownItems.Add(new ToolStripMenuItem("&Connect...", null, async (_, _) => await ShowConnectDialogAsync()) { ShortcutKeys = Keys.F3 });
         mConn.DropDownItems.Add(new ToolStripMenuItem("&Disconnect", null, async (_, _) => await DisconnectAsync()));
+
+        mConn.DropDownItems.Add("Add Connection...", null, async (_, _) => await ShowConnectDialogAsync(true));
+        var selectConnection = new ToolStripMenuItem("Select connection");
+        selectConnection.DropDownOpening += (_, _) =>
+        {
+            selectConnection.DropDownItems.Clear();
+            foreach (var profile in _profiles)
+                selectConnection.DropDownItems.Add(new ToolStripMenuItem($"{profile.Name} [{profile.Id}]", null,
+                    (_, _) => { _activeProfile = profile; UpdateStatusBar(); }) { Checked = profile.Id == _activeProfile.Id });
+        };
+        selectConnection.DropDownItems.Add("Connections");
+        mConn.DropDownItems.Add(selectConnection);
 
         // Setup
         var mSetup = new ToolStripMenuItem("&Setup");
@@ -135,7 +160,7 @@ public partial class Form1 : Form
         mFunc.DropDownItems.Add(new ToolStripMenuItem("&Address Scan...", null, (_, _) => ShowScanDialog(false)) { ShortcutKeys = Keys.Alt | Keys.A });
         mFunc.DropDownItems.Add(new ToolStripMenuItem("&Slave ID Scan...", null, (_, _) => ShowScanDialog(true)));
         mFunc.DropDownItems.Add(new ToolStripMenuItem("&Extended Functions (FC08/11/17/22/23/43)...", null, (_, _) => ShowExtendedFunctions()));
-        mFunc.DropDownItems.Add(new ToolStripMenuItem("&Dynamic Write Simulation...", null, (_, _) => new DynamicWriteDialog(() => _session) { MdiParent = this }.Show()));
+        mFunc.DropDownItems.Add(new ToolStripMenuItem("&Dynamic Write Simulation...", null, (_, _) => new DynamicWriteDialog(SelectedConnectionResolver()) { MdiParent = this }.Show()));
 
         // Window
         var mWin = new ToolStripMenuItem("&Window");
@@ -148,14 +173,14 @@ public partial class Form1 : Form
         var mHelp = new ToolStripMenuItem("&Help");
         mHelp.DropDownItems.Add(new ToolStripMenuItem("Shortcuts & Help", null, (_, _) => ShowHelp()) { ShortcutKeys = Keys.F1 });
         mHelp.DropDownItems.Add(new ToolStripMenuItem("&About DBI Modbus Poll", null, (_, _) =>
-            MessageBox.Show(this, "DBI Modbus Poll — .NET 8 WinForms\nProtocol Engine: DBI.Drivers.Modbus\n1:1 Functional Parity with Modbus Poll", "About", MessageBoxButtons.OK, MessageBoxIcon.Information)));
+            MessageBox.Show(this, "DBI Modbus Poll — .NET 8 WinForms\nProtocol Engine: DBI.Drivers.Modbus\nModbus master workstation", "About", MessageBoxButtons.OK, MessageBoxIcon.Information)));
 
         menu.Items.AddRange([mFile, mConn, mSetup, mDisp, mFunc, mWin, mHelp]);
         MainMenuStrip = menu;
 
         var toolbar = new ToolStrip();
         toolbar.Items.Add(new ToolStripButton("New", null, (_, _) => OpenNewDataWindow()));
-        toolbar.Items.Add(new ToolStripButton("Open WS", null, (_, _) => OpenWorkspaceFile()));
+        toolbar.Items.Add(new ToolStripButton("Open WS", null, async (_, _) => await OpenWorkspaceFile()));
         toolbar.Items.Add(new ToolStripButton("Save WS", null, (_, _) => SaveWorkspaceFile(false)));
         toolbar.Items.Add(new ToolStripSeparator());
         toolbar.Items.Add(new ToolStripButton("Connect (F3)", null, async (_, _) => await ShowConnectDialogAsync()));
@@ -190,9 +215,9 @@ public partial class Form1 : Form
 
         var win = new DataWindowForm(
             block,
-            () => _session,
+            () => _connections.GetSession(block.ConnectionId),
             _safety,
-            updated => _scheduler.RegisterOrUpdate(updated, () => _session),
+            updated => _scheduler.RegisterOrUpdate(updated, () => _connections.GetSession(updated.ConnectionId)),
             (key, title) =>
             {
                 ShowChart();
@@ -209,13 +234,14 @@ public partial class Form1 : Form
             _windows.Remove(block.Id);
             _scheduler.Unregister(block.Id);
         };
-        _scheduler.RegisterOrUpdate(block, () => _session);
+        _scheduler.RegisterOrUpdate(block, () => _connections.GetSession(block.ConnectionId));
         win.Show();
         return win;
     }
 
     private void OnBlockUpdated(object? sender, BlockSnapshot snapshot)
     {
+        if (InvokeRequired) { if (IsHandleCreated && !_closing) BeginInvoke(() => OnBlockUpdated(sender, snapshot)); return; }
         if (_windows.TryGetValue(snapshot.BlockId, out var win))
         {
             win.UpdateSnapshot(snapshot);
@@ -224,45 +250,27 @@ public partial class Form1 : Form
         }
     }
 
-    private async Task ShowConnectDialogAsync()
+    private async Task ShowConnectDialogAsync(bool add = false)
     {
-        using var dlg = new ConnectionDialog(_activeProfile);
+        using var dlg = new ConnectionDialog(add ? null : _activeProfile);
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
-
-        await DisconnectAsync();
         _activeProfile = dlg.ResultProfile;
+        _profiles.RemoveAll(p => p.Id == _activeProfile.Id);
+        _profiles.Add(_activeProfile);
+        _recentConnections.RemoveAll(p => p.Id == _activeProfile.Id);
         _recentConnections.Insert(0, _activeProfile.Clone());
-
-        _session = new ModbusSession(_activeProfile);
-        _session.Traffic += (_, record) => _trafficForm?.AppendRecord(record);
-        _session.StateChanged += (_, _) => BeginInvoke(UpdateStatusBar);
-
-        _supervisor = new ConnectionSupervisor(_session) { AutoReconnect = _activeProfile.AutoReconnect };
-        try
-        {
-            await _supervisor.ConnectAndMonitorAsync();
-        }
-        catch (Exception ex)
-        {
-            MessageBox.Show(this, $"Connection failed: {ex.Message}", "Connection Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
-        }
+        try { await _connections.ConnectAsync(_activeProfile); }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, "Connection Error"); }
         UpdateStatusBar();
     }
 
-    private async Task DisconnectAsync()
+    private Func<ModbusSession?> SelectedConnectionResolver()
     {
-        if (_supervisor is not null)
-        {
-            await _supervisor.DisposeAsync();
-            _supervisor = null;
-        }
-        if (_session is not null)
-        {
-            await _session.DisposeAsync();
-            _session = null;
-        }
-        UpdateStatusBar();
+        var id = _activeProfile.Id;
+        return () => _connections.GetSession(id);
     }
+
+    private Task DisconnectAsync() => _connections.DisconnectAsync(_activeProfile.Id);
 
     private async Task ReadOnceActiveAsync()
     {
@@ -272,15 +280,16 @@ public partial class Form1 : Form
 
     private void UpdateStatusBar()
     {
-        if (_session is null)
+        var session = SelectedSession;
+        if (session is null)
         {
             _lblConnState.Text = "Disconnected";
             _lblCounters.Text = "Tx: 0  Err: 0  Latency: 0 ms";
         }
         else
         {
-            _lblConnState.Text = $"{_session.State} ({_activeProfile.Summary})";
-            var d = _session.Diagnostics;
+            _lblConnState.Text = $"{session.State} ({_activeProfile.Summary})";
+            var d = session.Diagnostics;
             _lblCounters.Text = $"Tx: {d.TxCount}  Err: {d.ErrorCount}  Exc: {d.ExceptionCount}  Latency: {d.LastLatencyMs:F1} ms";
         }
     }
@@ -304,20 +313,20 @@ public partial class Form1 : Form
     private void ShowTestCenter()
     {
         if (_testCenterForm is null || _testCenterForm.IsDisposed)
-            _testCenterForm = new TestCenterForm(() => _session) { MdiParent = this };
+            _testCenterForm = new TestCenterForm(() => SelectedSession) { MdiParent = this };
         _testCenterForm.Show();
         _testCenterForm.BringToFront();
     }
 
     private void ShowScanDialog(bool slaveTab)
     {
-        using var dlg = new ScanDialog(() => _session, slaveTab);
+        using var dlg = new ScanDialog(() => SelectedSession, slaveTab);
         dlg.ShowDialog(this);
     }
 
     private void ShowExtendedFunctions()
     {
-        using var dlg = new ExtendedFunctionsDialog(() => _session);
+        using var dlg = new ExtendedFunctionsDialog(() => SelectedSession);
         dlg.ShowDialog(this);
     }
 
@@ -355,6 +364,7 @@ public partial class Form1 : Form
         try
         {
             var block = WorkspaceService.LoadWindow(ofd.FileName);
+            if (!_profiles.Any(p => p.Id == block.ConnectionId)) block.ConnectionId = _activeProfile.Id;
             var win = OpenNewDataWindow(block);
             win.FilePath = ofd.FileName;
         }
@@ -377,19 +387,25 @@ public partial class Form1 : Form
         win.FilePath = path;
     }
 
-    private void OpenWorkspaceFile()
+    private async Task OpenWorkspaceFile()
     {
         using var ofd = new OpenFileDialog { Filter = "DBI Poll Workspace|*.dbipoll|All files|*.*" };
         if (ofd.ShowDialog(this) != DialogResult.OK) return;
-        try { LoadWorkspaceFromPath(ofd.FileName); }
+        try { await LoadWorkspaceFromPath(ofd.FileName); }
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "Open Workspace Error", MessageBoxButtons.OK, MessageBoxIcon.Error); }
     }
 
-    private void LoadWorkspaceFromPath(string path)
+    private async Task LoadWorkspaceFromPath(string path)
     {
         var ws = WorkspaceService.LoadWorkspace(path);
         foreach (var child in MdiChildren) child.Close();
-        if (ws.Connections.Count > 0) _activeProfile = ws.Connections[0];
+        foreach (var profile in _profiles.ToArray()) await _connections.DisconnectAsync(profile.Id);
+        _profiles.Clear();
+        _profiles.AddRange(ws.Connections);
+        if (_profiles.Count == 0) _profiles.Add(new ConnectionProfile());
+        _activeProfile = _profiles[0];
+        if (_profiles.Count == 1)
+            foreach (var block in ws.Blocks) block.ConnectionId = _activeProfile.Id;
         foreach (var block in ws.Blocks) OpenNewDataWindow(block);
         _workspacePath = path;
     }
@@ -417,7 +433,7 @@ public partial class Form1 : Form
         }
         return new WorkspaceDocument
         {
-            Connections = [_activeProfile],
+            Connections = [.. _profiles],
             Blocks = blocks
         };
     }

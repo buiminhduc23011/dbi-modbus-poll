@@ -20,6 +20,9 @@ public sealed class ConnectionDialog : Form
     private readonly ComboBox _cmbHandshake = new() { DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly CheckBox _chkRts = new() { Text = "RTS Toggle (RS-485)" };
     private readonly CheckBox _chkDtr = new() { Text = "DTR Enable" };
+    private readonly NumericUpDown _pre = new() { Maximum = 60000 };
+    private readonly NumericUpDown _post = new() { Maximum = 60000 };
+    private readonly CheckBox _keepAlive = new() { Text = "TCP KeepAlive", AutoSize = true };
     private readonly CheckBox _chkRemoveEcho = new() { Text = "Remove Echo" };
 
     private readonly NumericUpDown _numConnectTimeout = new() { Minimum = 100, Maximum = 60000, Value = 3000 };
@@ -41,7 +44,7 @@ public sealed class ConnectionDialog : Form
         MaximizeBox = false;
         MinimizeBox = false;
         StartPosition = FormStartPosition.CenterParent;
-        ClientSize = new Size(540, 520);
+        ClientSize = new Size(580, 615);
 
         BuildLayout();
         LoadFromProfile(ResultProfile);
@@ -52,7 +55,7 @@ public sealed class ConnectionDialog : Form
         var root = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(10), RowCount = 5, ColumnCount = 1 };
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 140));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 175));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 215));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
@@ -88,7 +91,8 @@ public sealed class ConnectionDialog : Form
         net.Controls.Add(_txtClientCert, 1, 1);
         net.SetColumnSpan(_txtClientCert, 3);
         net.Controls.Add(_chkTlsInsecure, 1, 2);
-        net.SetColumnSpan(_chkTlsInsecure, 3);
+        net.SetColumnSpan(_chkTlsInsecure, 2);
+        net.Controls.Add(_keepAlive, 3, 2);
         _grpNetwork.Controls.Add(net);
         root.Controls.Add(_grpNetwork, 0, 1);
 
@@ -140,6 +144,10 @@ public sealed class ConnectionDialog : Form
         flags.Controls.AddRange([_chkRts, _chkDtr, _chkRemoveEcho]);
         ser.Controls.Add(flags, 0, 3);
         ser.SetColumnSpan(flags, 4);
+        ser.Controls.Add(new Label { Text = "RTS pre (ms)" }, 0, 4);
+        ser.Controls.Add(_pre, 1, 4);
+        ser.Controls.Add(new Label { Text = "RTS post (ms)" }, 2, 4);
+        ser.Controls.Add(_post, 3, 4);
         _grpSerial.Controls.Add(ser);
         root.Controls.Add(_grpSerial, 0, 2);
 
@@ -194,6 +202,9 @@ public sealed class ConnectionDialog : Form
 
     private void LoadFromProfile(ConnectionProfile p)
     {
+        _keepAlive.Checked = p.KeepAlive;
+        _pre.Value = Math.Clamp(p.RtsPreDelayMs, 0, 60000);
+        _post.Value = Math.Clamp(p.RtsPostDelayMs, 0, 60000);
         _txtName.Text = p.Name;
         _cmbTransport.SelectedItem = p.Transport;
         _txtHost.Text = p.Host;
@@ -242,6 +253,9 @@ public sealed class ConnectionDialog : Form
         }
 
         ResultProfile.Name = string.IsNullOrWhiteSpace(_txtName.Text) ? $"{t} Connection" : _txtName.Text.Trim();
+        ResultProfile.KeepAlive = _keepAlive.Checked;
+        ResultProfile.RtsPreDelayMs = (int)_pre.Value;
+        ResultProfile.RtsPostDelayMs = (int)_post.Value;
         ResultProfile.Transport = t;
         ResultProfile.Host = _txtHost.Text.Trim();
         ResultProfile.Port = (int)_numPort.Value;

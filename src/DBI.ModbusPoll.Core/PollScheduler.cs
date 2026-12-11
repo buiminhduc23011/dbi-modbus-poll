@@ -10,7 +10,7 @@ public sealed class PollScheduler : IAsyncDisposable
     private sealed class BlockRunner
     {
         public required PollBlock Block { get; set; }
-        public required Func<ModbusSession?> SessionResolver { get; init; }
+        public required Func<ModbusSession?> SessionResolver { get; set; }
         public CancellationTokenSource Cts { get; set; } = new();
         public Task? LoopTask { get; set; }
         public long TxCount;
@@ -31,6 +31,7 @@ public sealed class PollScheduler : IAsyncDisposable
         if (_runners.TryGetValue(block.Id, out var existing))
         {
             existing.Block = block;
+            existing.SessionResolver = sessionResolver;
             RestartLoop(existing);
             return;
         }
