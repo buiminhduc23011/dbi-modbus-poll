@@ -7,6 +7,9 @@
     <ApplicationIcon>App.ico</ApplicationIcon>
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
+    <Product>DBI Modbus Poll</Product>
+    <AssemblyTitle>DBI Modbus Poll</AssemblyTitle>
+    <Description>Modbus master diagnostic workstation for the DBI ecosystem.</Description>
   </PropertyGroup>
 
   <ItemGroup>

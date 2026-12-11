@@ -1,0 +1,14 @@
+<Project>
+  <PropertyGroup>
+    <Version>0.1.0</Version>
+    <ReleaseDate>2026-12-12</ReleaseDate>
+    <Company>Data Bridge Industrial (DBI)</Company>
+    <Authors>DBI</Authors>
+    <Copyright>Copyright © 2026 DBI — https://dbivn.com/</Copyright>
+    <RepositoryUrl>https://dbivn.com/</RepositoryUrl>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <AssemblyMetadata Include="ReleaseDate" Value="$(ReleaseDate)" />
+  </ItemGroup>
+</Project>

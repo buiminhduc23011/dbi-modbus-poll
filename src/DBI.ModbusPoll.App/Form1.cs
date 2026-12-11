@@ -29,6 +29,13 @@ public partial class Form1 : Form
     private readonly ToolStripStatusLabel _lblCounters = new("Tx: 0  Err: 0  Latency: 0 ms") { BorderSides = ToolStripStatusLabelBorderSides.Right };
     private readonly ToolStripStatusLabel _lblLogState = new("Log: Off") { BorderSides = ToolStripStatusLabelBorderSides.Right };
     private readonly ToolStripStatusLabel _lblHint = new("F3: Connect | F8: R/W Definition | F6: Read Once") { Spring = true, TextAlign = ContentAlignment.MiddleRight };
+    private readonly ToolStripStatusLabel _lblVersion = new(AppInfo.FooterText)
+    {
+        IsLink = true,
+        LinkColor = Color.FromArgb(37, 99, 235),
+        ActiveLinkColor = Color.FromArgb(29, 78, 216),
+        ToolTipText = $"Design by DBI — open {AppInfo.WebsiteUrl}"
+    };
 
     private readonly System.Windows.Forms.Timer _statusTimer = new() { Interval = 500 };
     private readonly System.Windows.Forms.Timer _autosaveTimer = new() { Interval = 60_000 };
@@ -50,7 +57,7 @@ public partial class Form1 : Form
             if (_trafficForm is { IsDisposed: false } monitor && sender is ModbusSession session)
                 monitor.AppendRecord(record with { Transport = $"{session.Profile?.Id} {record.Transport}" });
         };
-        Text = "DBI Modbus Poll";
+        Text = $"{AppInfo.ProductName} {AppInfo.VersionLabel}";
         IsMdiContainer = true;
         WindowState = FormWindowState.Maximized;
 
@@ -200,8 +207,9 @@ public partial class Form1 : Form
         // Help
         var mHelp = new ToolStripMenuItem("&Help");
         mHelp.DropDownItems.Add(new ToolStripMenuItem("Shortcuts & Help", null, (_, _) => ShowHelp()) { ShortcutKeys = Keys.F1 });
-        mHelp.DropDownItems.Add(new ToolStripMenuItem("&About DBI Modbus Poll", null, (_, _) =>
-            MessageBox.Show(this, "DBI Modbus Poll — .NET 8 WinForms\nProtocol Engine: DBI.Drivers.Modbus\nModbus master workstation", "About", MessageBoxButtons.OK, MessageBoxIcon.Information)));
+        mHelp.DropDownItems.Add(new ToolStripSeparator());
+        mHelp.DropDownItems.Add(new ToolStripMenuItem("DBI &Website", null, (_, _) => AppInfo.OpenWebsite()));
+        mHelp.DropDownItems.Add(new ToolStripMenuItem("&About DBI Modbus Poll", null, (_, _) => ShowAbout()));
 
         menu.Items.AddRange([mFile, mConn, mSetup, mDisp, mFunc, mWin, mHelp]);
         MainMenuStrip = menu;
@@ -224,7 +232,8 @@ public partial class Form1 : Form
         toolbar.Items.Add(new ToolStripButton("Scan", null, (_, _) => ShowScanDialog(false)));
 
         var status = new StatusStrip();
-        status.Items.AddRange([_lblConnState, _lblCounters, _lblLogState, _lblHint]);
+        status.Items.AddRange([_lblConnState, _lblCounters, _lblLogState, _lblHint, _lblVersion]);
+        _lblVersion.Click += (_, _) => AppInfo.OpenWebsite();
 
         Controls.Add(status);
         Controls.Add(toolbar);
@@ -588,4 +597,10 @@ public partial class Form1 : Form
     }
 
     private void ShowHelp() => ContextHelp.ShowTopic(ActiveMdiChild ?? this);
+
+    private void ShowAbout()
+    {
+        using var dialog = new AboutDialog(Icon);
+        dialog.ShowDialog(this);
+    }
 }
