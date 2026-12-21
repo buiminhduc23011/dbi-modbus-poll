@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
-    <Version>0.1.0</Version>
-    <ReleaseDate>2026-12-12</ReleaseDate>
+    <Version>0.1.1</Version>
+    <ReleaseDate>2026-12-21</ReleaseDate>
     <Company>Data Bridge Industrial (DBI)</Company>
     <Authors>DBI</Authors>
     <Copyright>Copyright © 2026 DBI — https://dbivn.com/</Copyright>

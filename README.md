@@ -22,7 +22,7 @@ Tài liệu nghiên cứu và đặc tả để xây dựng **DBI Modbus Poll** 
 ## Trạng thái
 
 - **Phiên bản tài liệu:** 0.3 (Draft — parity 1:1)
-- **Phiên bản app:** 0.1.0 (`Directory.Build.props`)
+- **Phiên bản app:** 0.1.1 (`Directory.Build.props`)
 - **Ngày:** 11/12/2026
 - **Nền tảng:** Windows 10/11 x64, .NET 8
 - **Protocol core:** `DBI.Drivers.Modbus` 1.1.1 (MIT)

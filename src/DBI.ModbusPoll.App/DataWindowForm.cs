@@ -369,7 +369,7 @@ public sealed class DataWindowForm : Form
             var cell = Block.GetOrCreateCell(i);
             ushort addr = (ushort)(Block.StartAddress + i);
             string addrStr = ModbusAddress.Format(Block.Function, addr, Block.PlcAddressesBase1, Block.SixDigitAddresses);
-            _grid.Rows.Add(addrStr, cell.Name, "--", ModbusAddress.IsBitFunction(Block.Function) ? "Bit" : cell.Format.ToString());
+            _grid.Rows.Add(addrStr, cell.Name, null, ModbusAddress.IsBitFunction(Block.Function) ? "Bit" : cell.Format.ToString());
         }
         RefreshGridFromSnapshot();
     }
@@ -428,6 +428,7 @@ public sealed class DataWindowForm : Form
 
     private void RefreshGridFromSnapshot()
     {
+        bool awaitingFirstRead = _latestSnapshot is null or { Quality: DataQuality.Stale, TxCount: 0, ErrorCount: 0 };
         bool isBit = ModbusAddress.IsBitFunction(Block.Function);
         for (int i = 0; i < _grid.Rows.Count; i++)
         {
@@ -445,13 +446,15 @@ public sealed class DataWindowForm : Form
             var quality = _latestSnapshot?.Quality ?? DataQuality.Uncertain;
             row.Cells["Quality"].Value = quality.ToString();
             row.Cells["Timestamp"].Value = _latestSnapshot?.Timestamp.ToLocalTime().ToString("HH:mm:ss.fff");
+            row.Cells[2].ToolTipText = awaitingFirstRead ? "Waiting for the first read. Zero is a placeholder." : "";
             if (_latestSnapshot is null || quality != DataQuality.Good)
             {
-                row.Cells[2].Value = "--";
+                string placeholder = awaitingFirstRead ? "0" : "--";
+                row.Cells[2].Value = placeholder;
                 row.Cells["Raw hex"].Value = "";
                 row.Cells[2].Style.ForeColor = Color.Gray;
                 row.Cells[2].Style.BackColor = Color.Empty;
-                ApplyFilter(row, "--", double.NaN);
+                ApplyFilter(row, placeholder, double.NaN);
                 continue;
             }
 

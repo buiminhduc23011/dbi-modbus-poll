@@ -10,6 +10,45 @@ namespace DBI.ModbusPoll.Tests;
 public sealed class DesktopParityTests
 {
     [Fact]
+    public async Task NewWindowShowsTenUnnamedRowsUntilFirstRead()
+    {
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var block = new PollBlock();
+                using var form = new DataWindowForm(block, () => null, new(), _ => { }, (_, _) => { }, (_, _, _) => { });
+                var grid = form.Controls.OfType<DataGridView>().Single();
+                Assert.Equal(10, grid.Rows.Count);
+                Assert.All(grid.Rows.Cast<DataGridViewRow>(), row =>
+                {
+                    Assert.Equal("", row.Cells[1].Value);
+                    Assert.Equal("0", row.Cells[2].Value);
+                    Assert.Equal("Uncertain", row.Cells["Quality"].Value);
+                });
+                void RefreshWith(BlockSnapshot snapshot)
+                {
+                    form.UpdateSnapshot(snapshot);
+                    typeof(DataWindowForm).GetMethod("FlushPendingSnapshot",
+                        System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(form, null);
+                }
+                RefreshWith(new() { Quality = DataQuality.Stale, ErrorMessage = "No Connection" });
+                Assert.Equal("0", grid.Rows[0].Cells[2].Value);
+                RefreshWith(new() { Quality = DataQuality.Good, TxCount = 1, Registers = [42] });
+                Assert.Equal("42", grid.Rows[0].Cells[2].Value);
+                RefreshWith(new() { Quality = DataQuality.Timeout, TxCount = 2 });
+                Assert.Equal("--", grid.Rows[0].Cells[2].Value);
+                completion.SetResult();
+            }
+            catch (Exception ex) { completion.SetException(ex); }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        await completion.Task.WaitAsync(TimeSpan.FromSeconds(20));
+    }
+
+    [Fact]
     public async Task GridFiltersTwoThousandRowsAndKeepsFont()
     {
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
