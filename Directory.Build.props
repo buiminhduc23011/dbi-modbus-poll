@@ -9,6 +9,7 @@
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
   <ItemGroup>
+    <Reference Include="DBI.Drivers.Modbus" HintPath="$(MSBuildThisFileDirectory)libs\DBI.Drivers.Modbus.dll" Private="true" />
     <AssemblyMetadata Include="ReleaseDate" Value="$(ReleaseDate)" />
   </ItemGroup>
 </Project>
