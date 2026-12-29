@@ -83,4 +83,4 @@ Phím tắt nhanh: `F3` kết nối, `F8` định nghĩa đọc/ghi, `F6` đọc
 
 ---
 
-Phát triển bởi **DBI** · [dbivn.com](https://dbivn.com)
+<p align="center"><img src="docs/images/dbi-logo.png" alt="DBI" height="36"> <strong>DBI</strong> · <a href="https://dbivn.com">dbivn.com</a></p>
