@@ -1,53 +1,72 @@
 # DBI Modbus Poll
 
-Tài liệu nghiên cứu và đặc tả để xây dựng **DBI Modbus Poll** — bản **làm y chang Modbus Poll** (Witte Software 14.x) trên **Windows desktop .NET 8**, dùng lại thư viện **DBI.Drivers.Modbus**, chỉ phục vụ Modbus.
+**Ứng dụng Modbus master cho Windows: đọc/ghi thanh ghi, giám sát nhiều thiết bị và chẩn đoán đường truyền trong một giao diện MDI quen thuộc.**
 
-## Mục tiêu
+DBI Modbus Poll là công cụ desktop .NET 8 dành cho kỹ sư tự động hóa, kỹ thuật viên bảo trì và tester hệ thống Modbus. Ứng dụng mở từng cửa sổ dữ liệu độc lập theo thiết bị, lưu toàn bộ bố cục thành workspace `.dbipoll`, hỗ trợ ghi an toàn có kiểm chứng và cung cấp cả CLI cho script/CI.
 
-- **Parity 1:1** với Modbus Poll: cùng chức năng, workflow, menu, dialog, phím tắt và hành vi.
-- Engine dùng **DBI.Drivers.Modbus** (TCP/RTU/ASCII), mở rộng các khoảng trống cần thiết.
-- UI **WinForms .NET 8** (khuyến nghị để giống MDI/Win32 của Modbus Poll) hoặc WPF.
-- Có ghi trên thiết bị production với cơ chế an toàn tùy chọn.
-- Có **DBI Modbus Slave** companion app (repo riêng `dbi-modbus-slave`) dùng chung protocol core.
+## Tính năng nổi bật
 
-## Quyết định đã chốt
+### Kết nối Modbus đa dạng
 
-1. **Làm y chang Modbus Poll** — không cắt bớt tính năng; mọi mục P0 trong parity matrix phải có.
-2. **Chỉ Modbus** — không tích hợp Delta/Omron/Mitsubishi/Siemens hay fieldbus khác.
-3. **Windows desktop** — .NET 8; WinForms (khuyến nghị) hoặc WPF.
-4. **Dùng lại `DBI.Drivers.Modbus`** — không viết lại protocol engine; mở rộng P0 (timeout, raw PDU, FC mở rộng, validation, traffic hook, LRC).
-5. **Có ghi production** — write safety/audit là tùy chọn bổ sung, không thay đổi hành vi mặc định giống MP.
-6. **Có slave simulator** — companion app `DBI Modbus Slave` (repo riêng `dbi-modbus-slave`), dùng chung core, triển khai sau bản parity master.
+- **Modbus TCP**, **TCP/TLS** (kèm tùy chọn chứng chỉ client và cảnh báo chứng chỉ không an toàn), **Modbus UDP**, **RTU-over-TCP**.
+- **Modbus RTU** và **Modbus ASCII** qua cổng serial: cấu hình baud, dữ liệu, parity, stop bit, flow control, RTS trước/sau truyền, DTR, RTS toggle RS-485, remove local echo.
+- Timeout kết nối/phản hồi, delay giữa các lần poll, số lần thử lại, TCP keepalive, tự kết nối lại và danh sách kết nối gần đây.
 
-## Trạng thái
+### Cửa sổ dữ liệu và hiển thị
 
-- **Phiên bản tài liệu:** 0.3 (Draft — parity 1:1)
-- **Phiên bản app:** 0.1.1 (`Directory.Build.props`)
-- **Ngày:** 11/12/2026
-- **Nền tảng:** Windows 10/11 x64, .NET 8
-- **Protocol core:** `DBI.Drivers.Modbus` 1.1.1 (MIT)
-- **UI:** WinForms .NET 8 (khuyến nghị) / WPF (thay thế)
+- Nhiều cửa sổ dữ liệu MDI độc lập; mỗi cửa sổ có bảng địa chỉ, alias/tên, giá trị, định dạng, trạng thái Tx/Err/ID/scan rate/latency.
+- **29 định dạng hiển thị** cho thanh ghi và bit, đổi hệ cơ số, địa chỉ PLC base 1, địa chỉ 6 chữ số, hiển thị địa chỉ trong ô, ẩn cột tên.
+- **Linear scaling** quy đổi giá trị thô sang đơn vị kỹ thuật, kèm tùy chọn hiển thị giá trị thô bên cạnh.
+- **Conditional colors** tô màu theo ngưỡng và **Value Names** ánh xạ giá trị sang nhãn, hỗ trợ nhập/xuất bảng ánh xạ.
+- Tìm kiếm theo địa chỉ, tên hoặc giá trị; in và xem trước bản in.
 
-## Phiên bản & đóng gói
+### Đọc/ghi và chẩn đoán
 
-- **Một nguồn version duy nhất:** `Directory.Build.props` (`<Version>` và `<ReleaseDate>`). Footer, About dialog, tên file cài và mục Programs & Features đều lấy từ đây.
-- **Footer:** hiển thị `v<version> | Released: <dd/MM/yyyy> | Design by DBI · dbivn.com`; bấm vào mở [https://dbivn.com/](https://dbivn.com/).
-- **About:** menu `Help → About DBI Modbus Poll` hiển thị version, runtime, hệ điều hành, protocol engine, bản quyền và link DBI. App Slave có About riêng trong repo `dbi-modbus-slave`.
-- **Build bộ cài:**
+- Định nghĩa đọc/ghi cho Coils, Discrete Inputs, Holding Registers và Input Registers; chế độ đọc một lần (F6), poll liên tục, tạm dừng/tiếp tục.
+- **Write Value** có xác nhận, **Test Center**, **Dynamic Write Simulation**, quét dải địa chỉ và quét Slave ID.
+- **Extended Functions**: FC08, FC11, FC17, FC22, FC23 và FC43-14 (Read Device Identification).
+- **Write Safety & Audit Policy**: khóa ghi bằng chế độ Write-Enable, giới hạn min/max theo profile, đọc lại sau khi ghi để xác minh và ghi nhật ký audit JSONL.
+- **Communication Traffic Monitor**: xem gói tin Tx/Rx, giải mã PDU, lọc theo nội dung/Unit/FC/địa chỉ, đếm lỗi và độ trễ.
 
-  ```powershell
-  powershell -ExecutionPolicy Bypass -File build/build-installer.ps1
-  ```
+### Ghi log và biểu đồ
 
-  Script publish self-contained `win-x64` cho `DBI Modbus Poll`, sau đó gọi Inno Setup (6/7) để tạo:
+- Ghi log văn bản và log **Excel (.xlsx)**: chỉ ghi khi giá trị đổi, ghi lỗi, ngày/giờ/mili-giây, tiêu đề, nối tệp, tự động flush, tạo tệp mới lúc nửa đêm, chia dòng/sheet và chọn khoảng ghi.
+- **Biểu đồ thời gian thực** tối đa 12 series: dừng/tiếp tục/khởi động lại, tự động pan, reset zoom, thống kê min/avg/max, xuất CSV/PNG.
 
-  ```text
-  artifacts/installer/DBI-ModbusPoll-Setup-<version>.exe
-  ```
+### Workspace, tự động hóa và tích hợp
 
-  Bộ cài này **chỉ gồm DBI Modbus Poll**. `DBI Modbus Slave` được build/cài từ repo riêng `dbi-modbus-slave`.
+- Lưu/mở từng cửa sổ `.dbipollwin` và toàn bộ workspace `.dbipoll`; xuất CSV, xuất `.mbs`, nhập profile thiết bị DBI.
+- **COM Automation API** (`DBI.ModbusPoll.Automation`) cho phép điều khiển từ script/PowerShell.
+- **CLI** chạy không cần giao diện, hỗ trợ đầu ra JSON.
 
-  Tùy chọn: `-Version 0.2.0` để ghi đè version, `-SkipTests`, `-SkipInstaller`, `-Configuration Debug`.
-- **Nâng version:** sửa `<Version>` và `<ReleaseDate>` trong `Directory.Build.props` rồi chạy lại script. Không cần sửa `.iss`.
+## Bắt đầu nhanh
 
-> Tài liệu không sao chép mã nguồn hay tài sản của Witte Software; chỉ mô tả hành vi chức năng để triển khai sản phẩm độc lập của DBI.
+Yêu cầu Windows 10/11 x64. Bản cài self-contained đã kèm .NET 8 runtime.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File build/build-installer.ps1
+```
+
+Bộ cài được tạo tại `artifacts/installer/DBI-ModbusPoll-Setup-<version>.exe`. Tùy chọn: `-Version 0.2.0`, `-Configuration Debug`, `-SkipTests`, `-SkipInstaller`.
+
+### CLI
+
+```text
+tcp|udp|rtu-tcp|rtu|ascii read|read-ir|read-coils|read-di <host|portName> <port|baud> <unit> <address> <count> [--json]
+tcp|udp|rtu-tcp|rtu|ascii write|write-coil <host|portName> <port|baud> <unit> <address> <value> [--json]
+tcp|udp|rtu-tcp|rtu|ascii device-id <host|portName> <port|baud> <unit> [--json]
+tcp|udp|rtu-tcp|rtu|ascii scan-slave <host|portName> <port|baud> <startId> <endId> [--json]
+```
+
+## Thông tin sản phẩm
+
+- **Nền tảng:** Windows 10/11 x64 · .NET 8 · WinForms MDI
+- **Engine giao thức:** `DBI.Drivers.Modbus`
+- **Ứng dụng đồng hành:** [DBI Modbus Slave](../dbi-modbus-slave) để mô phỏng thiết bị Modbus khi thử nghiệm
+- **Website:** [dbivn.com](https://dbivn.com)
+
+Phím tắt nhanh: `F3` kết nối, `F8` định nghĩa đọc/ghi, `F6` đọc một lần, `Alt+R` biểu đồ, `Alt+T` Test Center, `Alt+A` quét địa chỉ, `Alt+L` log văn bản, `Alt+X` log Excel, `F1` trợ giúp.
+
+---
+
+Phát triển bởi **DBI** · [dbivn.com](https://dbivn.com)
