@@ -1,8 +1,22 @@
+<p align="center">
+  <img src="docs/images/hero.svg" alt="dbi-modbus-poll" width="100%">
+</p>
+
+<p align="center"><img alt="Windows" src="https://img.shields.io/badge/Windows-0078D4?style=for-the-badge&logo=windows&logoColor=white"> <img alt=".NET 8" src="https://img.shields.io/badge/.NET%208-512BD4?style=for-the-badge&logo=dotnet&logoColor=white"> <img alt="Modbus TCP · RTU · ASCII" src="https://img.shields.io/badge/Modbus%20TCP%20·%20RTU%20·%20ASCII-0B1F4B?style=for-the-badge"> <img alt="MDI · CLI" src="https://img.shields.io/badge/MDI%20·%20CLI-059669?style=for-the-badge"></p>
+
+---
+
 # DBI Modbus Poll
 
 **Ứng dụng Modbus master cho Windows: đọc/ghi thanh ghi, giám sát nhiều thiết bị và chẩn đoán đường truyền trong một giao diện MDI quen thuộc.**
 
 DBI Modbus Poll là công cụ desktop .NET 8 dành cho kỹ sư tự động hóa, kỹ thuật viên bảo trì và tester hệ thống Modbus. Ứng dụng mở từng cửa sổ dữ liệu độc lập theo thiết bị, lưu toàn bộ bố cục thành workspace `.dbipoll`, hỗ trợ ghi an toàn có kiểm chứng và cung cấp cả CLI cho script/CI.
+
+## Giao diện
+
+<p align="center"><img src="docs/images/modbus-poll-ui.jpg" alt="DBI Modbus Poll — cửa sổ dữ liệu Modbus master" width="100%"></p>
+
+<p align="center"><em>DBI Modbus Poll — cửa sổ dữ liệu Modbus master</em></p>
 
 ## Tính năng nổi bật
 
